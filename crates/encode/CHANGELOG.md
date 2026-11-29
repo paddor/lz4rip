@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.10.20] - 2026-11-29
+
+### Changed
+
+- On AArch64, the ratio profile tests the input and dictionary candidates at
+  once where it has a stream offset: frame blocks after a frame's first, and
+  `RatioDictCompressor` when dictionary plus input exceed 64 KiB. Output is
+  unchanged. On an Apple M5, ratio frames of Silesia compress 23% faster with
+  linked 64 KiB blocks, 29% with independent 64 KiB blocks and 11% with
+  linked 4 MiB blocks (geomean), and `RatioDictCompressor` with a 16 KiB
+  dictionary and 64 KiB messages 24% faster. reymont is 2-5% slower.
+
 ## [0.10.19] - 2026-11-27
 
 ### Changed

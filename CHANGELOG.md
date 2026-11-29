@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [0.12.11] - 2026-11-29
+
+### Changed
+
+- On AArch64, the block decoder reads each sequence's next token together
+  with its match offset, so the next sequence does not wait for that load.
+  On an Apple M5, 16 KiB XML and NCI blocks decode 21% and 27% faster. x86
+  is unchanged: the same change made it slower there.
+- On AArch64, the ratio profile tests the input and dictionary candidates at
+  once where it has a stream offset: frame blocks after a frame's first, and
+  `RatioDictCompressor` when dictionary plus input exceed 64 KiB. Output is
+  unchanged. On an Apple M5, ratio frames of Silesia compress 23% faster with
+  linked 64 KiB blocks, 29% with independent 64 KiB blocks and 11% with
+  linked 4 MiB blocks (geomean), and `RatioDictCompressor` with a 16 KiB
+  dictionary and 64 KiB messages 24% faster. reymont is 2-5% slower.
+- Shorter README and DESIGN.md. New examples `no_alloc`, `dictionary`,
+  `ratio`, `frame` and `validate`, listed in `examples/README.md`.
+
 ## [0.12.10] - 2026-11-27
 
 ### Added
