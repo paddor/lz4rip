@@ -179,21 +179,10 @@ gh run watch --repo paddor/lz4rip --exit-status
 
 ## Fuzzing
 
-Requires nightly:
+Requires nightly. `cargo +nightly fuzz list` lists the targets:
 ```sh
 cargo +nightly fuzz run fuzz_roundtrip
-cargo +nightly fuzz run fuzz_roundtrip_frame
-cargo +nightly fuzz run fuzz_decomp_corrupt_block
-cargo +nightly fuzz run fuzz_decomp_corrupt_frame
-cargo +nightly fuzz run fuzz_decomp_no_output_leak
-cargo +nightly fuzz run fuzz_roundtrip_cpp_compress
-cargo +nightly fuzz run fuzz_validate_block
-cargo +nightly fuzz run fuzz_validate_block_dict
-cargo +nightly fuzz run fuzz_decoder_reuse
+cargo +nightly fuzz run fuzz_decomp_corrupt_block -- -max_total_time=60
 ```
 
-## Feature flags
-
-- `frame`: LZ4 frame format support. Implies `std`. Enabled by default.
-- `std`: standard library dependency. Enabled by default.
-- `nightly`: enables nightly-only `#[optimize(size)]` on cold paths. Not required for correctness or performance on stable.
+Feature flags are listed in [README.md](README.md#features).
