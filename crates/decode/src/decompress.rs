@@ -41,9 +41,12 @@ const LARGE_OUTPUT: usize = 128 * 1024;
 const SHORT_LITERAL_MAX: usize = RUN_MASK - 1;
 /// Longest match a token encodes without an extension byte.
 pub(crate) const SHORT_MATCH_MAX: usize = MINMATCH + ML_MASK - 1;
+/// AArch64 reads the next token alongside the match offset.
+const TOKEN_LOOKAHEAD: bool = cfg!(target_arch = "aarch64");
 /// Fast-loop input window: a token, the longest short literal, the offset
-/// and one match length extension byte.
-const FAST_IN: usize = TOKEN_LEN + SHORT_LITERAL_MAX + OFFSET_LEN + EXT_LEN;
+/// and one match length extension byte, plus the lookahead byte on AArch64.
+const FAST_IN: usize =
+    TOKEN_LEN + SHORT_LITERAL_MAX + OFFSET_LEN + EXT_LEN + TOKEN_LOOKAHEAD as usize;
 
 // The fast loop's short-literal chunk covers the longest short literal, fits
 // in the input window after the token, and fits in the output headroom.
@@ -264,6 +267,14 @@ fn decompress_body<const USE_DICT: bool>(
         // literal and offset.
         if fast {
             let (out, pos) = output.output_mut_with_pos();
+            // A short-literal sequence ends with the offset and an optional
+            // match extension. The next token is already in the same window.
+            // Carrying it avoids a dependent load at the top of the loop.
+            let mut next_token = if TOKEN_LOOKAHEAD {
+                input.get(input_pos).copied().unwrap_or_default()
+            } else {
+                0
+            };
             loop {
                 let ip = idx(input_pos);
                 let op = idx(*pos);
@@ -271,7 +282,11 @@ fn decompress_body<const USE_DICT: bool>(
                     break;
                 }
                 let window: &[u8; FAST_IN] = crate::primitives::chunk(input, ip);
-                let token = window[0];
+                let token = if TOKEN_LOOKAHEAD {
+                    next_token
+                } else {
+                    window[0]
+                };
                 let literal_length = (token >> ML_BITS) as usize;
                 if literal_length == RUN_MASK {
                     // Long literal with a one-byte length extension, then a
@@ -351,6 +366,9 @@ fn decompress_body<const USE_DICT: bool>(
                     );
                     *pos = end;
                     input_pos = literal_end + OFFSET_LEN;
+                    if TOKEN_LOOKAHEAD {
+                        next_token = input[input_pos];
+                    }
                     continue;
                 }
                 if op + literal_length + SHORT_MATCH_MAX > out.len() {
@@ -374,6 +392,9 @@ fn decompress_body<const USE_DICT: bool>(
                         crate::primitives::wild_match_copy_18(out, &mut end, offset, match_length);
                         *pos = end;
                         input_pos = ip + TOKEN_LEN + OFFSET_LEN + literal_length;
+                        if TOKEN_LOOKAHEAD {
+                            next_token = window[TOKEN_LEN + OFFSET_LEN + literal_length];
+                        }
                         continue;
                     }
                     if USE_DICT && offset > dst {
@@ -390,6 +411,9 @@ fn decompress_body<const USE_DICT: bool>(
                             crate::primitives::store(out, dst, *from);
                             *pos = dst + match_length;
                             input_pos = ip + TOKEN_LEN + OFFSET_LEN + literal_length;
+                            if TOKEN_LOOKAHEAD {
+                                next_token = window[TOKEN_LEN + OFFSET_LEN + literal_length];
+                            }
                             continue;
                         }
                     }
@@ -413,6 +437,9 @@ fn decompress_body<const USE_DICT: bool>(
                 crate::primitives::wild_copy_match_long(out, dst, offset, match_length);
                 *pos = dst + match_length;
                 input_pos = ip + TOKEN_LEN + OFFSET_LEN + EXT_LEN + literal_length;
+                if TOKEN_LOOKAHEAD {
+                    next_token = window[TOKEN_LEN + OFFSET_LEN + EXT_LEN + literal_length];
+                }
             }
         }
 
