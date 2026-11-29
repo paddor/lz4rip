@@ -71,6 +71,25 @@ panic = "unwind"
 name = "quickstart"
 required-features = ["frame"]
 
+[[example]]
+name = "dictionary"
+required-features = ["alloc"]
+
+[[example]]
+name = "frame"
+required-features = ["frame"]
+
+[[example]]
+name = "no_alloc"
+
+[[example]]
+name = "ratio"
+required-features = ["frame"]
+
+[[example]]
+name = "validate"
+required-features = ["alloc"]
+
 [[bench]]
 harness = false
 name = "profile_decompress"
