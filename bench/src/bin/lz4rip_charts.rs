@@ -1788,15 +1788,18 @@ fn draw_y_grid(
 ) -> Result<(), Box<dyn Error>> {
     let map_y = |v: f64| p_bot - (v / y_max) * (p_bot - p_top);
     let step = nice_step(y_max, 5);
+    // A step below 1 needs decimals, or 0.5 and 1.5 print as 0 and 2.
+    let step_decimals = if step < 1.0 {
+        (-step.log10().floor()) as usize
+    } else {
+        0
+    };
+    let decimals = step_decimals.max(usize::from(one_decimal));
     let mut v = step;
     while v <= y_max {
         let yy = map_y(v);
         line(area, x_left, yy, x_right, yy, GRID, 1)?;
-        let label = if one_decimal {
-            format!("{v:.1}")
-        } else {
-            format!("{v:.0}")
-        };
+        let label = format!("{v:.decimals$}");
         text(
             area,
             label,

@@ -28,18 +28,22 @@ through `crates/bench-app`, a library crate. Compiled in the bench binary,
 the encoder would be specialized on the bench's own arguments, and its
 results would not match what applications get.
 
-All chart commands require `LZ4RIP_HW_EXTRAS` to inject the governor/turbo subtitle
-on systems where sysfs is unavailable (or when the governor was not changed before
-running). Always set it:
+The Intel benchmark VM uses these host settings in its chart subtitle.
 
 ```sh
 export LZ4RIP_HW_EXTRAS="performance governor,turbo off,JCC erratum mitigation"
 ```
 
+The Apple M5 benchmark VM uses the host CPU and guest OS in its subtitle.
+
+```sh
+export LZ4RIP_CPU="Apple M5" LZ4RIP_HW_PREFIX="Debian 13 AArch64 VM"
+```
+
 The bench downloads the 12-file Silesia corpus into ignored `corpus/silesia/`
 on first run. It writes results to `~/.cache/lz4rip/<arch>/` (and subdirs for
-sweep/structured). Chart generation reads from cache. Two separate steps, no
-piping.
+sweep/structured). The chart generator reads that cache and writes SVGs to
+`doc/charts/<arch>/`.
 
 Bench all impls and generate all charts:
 ```sh
@@ -50,7 +54,7 @@ taskset -c 0 cargo run --release --example lz4rip_bench -- --structured-dict
 taskset -c 0 cargo run --release --example lz4rip_bench -- --sweep
 taskset -c 0 cargo run --release --example lz4rip_bench -- --small
 taskset -c 0 cargo run --release --example lz4rip_bench -- --ratio
-cargo run --manifest-path bench/Cargo.toml --bin lz4rip_charts -- all doc/charts/x86_64
+cargo run --manifest-path bench/Cargo.toml --bin lz4rip_charts -- all
 ```
 
 `--small`, `--structured`, `--structured-dict` and `--sweep` compress with
@@ -75,7 +79,7 @@ chart.
 Rerun only lz4rip (other impls served from cache), then regenerate charts:
 ```sh
 taskset -c 0 cargo run --release --example lz4rip_bench -- --impl lz4rip
-cargo run --manifest-path bench/Cargo.toml --bin lz4rip_charts -- all doc/charts/x86_64
+cargo run --manifest-path bench/Cargo.toml --bin lz4rip_charts -- all
 ```
 
 Clear a specific impl's cache to force re-bench:

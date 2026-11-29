@@ -778,7 +778,12 @@ fn per_message(
 /// Compresses every slice in turn with `codec`, reusing its state. Returns
 /// the time per pass over all slices and the compressed blocks.
 fn small_encode(codec: &str, slices: &[&[u8]], target_ns: u64) -> (f64, Vec<Vec<u8>>) {
-    let max_out = lz4rip::block::get_maximum_output_size(slices[0].len());
+    let len = slices[0].len();
+    let max_out = match codec {
+        "lz4_flex" => lz4_flex_upstream::block::get_maximum_output_size(len),
+        "lz4_flex unsafe" => lz4_flex_unsafe::block::get_maximum_output_size(len),
+        _ => lz4rip::block::get_maximum_output_size(len),
+    };
     let mut out = vec![0u8; max_out];
     let mut blocks = Vec::with_capacity(slices.len());
     match codec {

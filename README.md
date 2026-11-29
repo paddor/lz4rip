@@ -6,7 +6,7 @@ Originally derived from [lz4_flex](https://github.com/PSeitz/lz4_flex).
 
 ## Why lz4rip
 
-- **Encodes slightly faster than C lz4, with no `unsafe`.** Every crate is `#![forbid(unsafe_code)]`. See [SAFETY.md](SAFETY.md).
+- **Encodes slightly faster than C lz4, with no `unsafe`.** Every crate is `#![forbid(unsafe_code)]`. See [SAFETY.md](https://github.com/paddor/lz4rip/blob/main/SAFETY.md).
 - **8 KB hash tables, or smaller.** Half the L1d footprint of C lz4 and lz4_flex by default; the table size is a compile-time const generic, so constrained targets can drop to a 2 KB, 1 KB, or 512 B table.
 - **Built-in dictionary training.** `DictTrainer` learns a dictionary from your data. No external tools needed.
 - **Hot-loop friendly.** Epoch-based table reuse skips clearing between calls for small inputs.
@@ -16,7 +16,7 @@ Originally derived from [lz4_flex](https://github.com/PSeitz/lz4_flex).
   bounded by platform address-space limits.
 - **WebAssembly.** Available as `@paddor/lz4rip` on [JSR](https://jsr.io/@paddor/lz4rip) and [npm](https://www.npmjs.com/package/@paddor/lz4rip). Block compress and decompress, dictionaries.
 
-See [DESIGN.md](DESIGN.md) for how it all works.
+See [DESIGN.md](https://github.com/paddor/lz4rip/blob/main/DESIGN.md) for how it all works.
 
 ## Performance
 
@@ -67,6 +67,19 @@ lz4rip and C lz4 with the JCC erratum mitigation (see `.cargo/config.toml`).
 
 ![LZ4 Small Input Encode](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/small_encode.svg)
 ![LZ4 Small Input Decode](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/small_decode.svg)
+</details>
+
+<details>
+<summary>AArch64 Silesia results (Apple M5, Debian 13 VM)</summary>
+
+![Apple M5 pipeline summary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/summary.svg)
+![Apple M5 per-file pipeline](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/pipeline.svg)
+![Apple M5 slice size sweep](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/sweep.svg)
+![Apple M5 full files with a 2 KiB dictionary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/dict2k.svg)
+![Apple M5 small slices with a 2 KiB dictionary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/structured/dict2k.svg)
+![Apple M5 small slices without a dictionary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/structured/no_dict.svg)
+![Apple M5 small input compression](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/small_encode.svg)
+![Apple M5 small input decompression](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/small_decode.svg)
 </details>
 
 ## Block format
@@ -260,15 +273,21 @@ inputs use a 16K-entry table (64 KB) and also index the ends of each match
 | lz4_flex | 47.9% / 508 MB/s | 44.1% / 417 MB/s | 49.1% / 492 MB/s |
 | C lz4 HC level 2 | 42.3% / 234 MB/s | 38.2% / 224 MB/s | 44.6% / 209 MB/s |
 
-See [DESIGN.md](DESIGN.md#ratio-profile) for the settings and the corpora.
+See [DESIGN.md](https://github.com/paddor/lz4rip/blob/main/DESIGN.md#ratio-profile) for the settings and the corpora.
 
-C lz4's HC level 2 ([MID](DESIGN.md#c-lz4s-hc-levels-and-mid), its fastest HC
+C lz4's HC level 2 ([MID](https://github.com/paddor/lz4rip/blob/main/DESIGN.md#c-lz4s-hc-levels-and-mid), its fastest HC
 level) writes 5-6% smaller output, but the ratio profile compresses 1.4-2x
 as fast. On Silesia slices from 64 B to 1 MiB, with reused state, it
 compresses 1.4-2.5x as fast as HC level 2 on compressible data and 1.9-6.3x
 on incompressible data. Gray is lz4rip's default mode, for reference:
 
 ![LZ4 Ratio Modes Sweep](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/ratio_sweep.svg)
+
+<details>
+<summary>AArch64 ratio profile (Apple M5, Debian 13 VM)</summary>
+
+![Apple M5 ratio profile size sweep](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/ratio_sweep.svg)
+</details>
 
 ## Frame format
 
@@ -333,7 +352,7 @@ let compressed = encoder.finish().unwrap();
 
 ## Safety
 
-[SAFETY.md](SAFETY.md) describes how lz4rip stays fast without `unsafe` and catalogs C lz4 memory safety bugs that Rust prevents by construction.
+[SAFETY.md](https://github.com/paddor/lz4rip/blob/main/SAFETY.md) describes how lz4rip stays fast without `unsafe` and catalogs C lz4 memory safety bugs that Rust prevents by construction.
 
 All codec paths are fuzz-tested (12 targets covering block and frame round-trip,
 dictionary round-trip, corruption resistance, cross-validation against C lz4,
@@ -341,4 +360,4 @@ output-leak detection, bitflips, crafted tokens, and tiny hash tables).
 
 ## Development
 
-[DEVELOPMENT.md](DEVELOPMENT.md) covers benchmarking, fuzzing, and feature flags.
+[DEVELOPMENT.md](https://github.com/paddor/lz4rip/blob/main/DEVELOPMENT.md) covers benchmarking, fuzzing, and feature flags.

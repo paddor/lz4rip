@@ -35,6 +35,26 @@ fn dict_roundtrip(corpus: &[u8], dict_bytes: usize) {
 }
 
 #[test]
+fn alternating_match_headers_with_dictionary() {
+    let mut block = vec![0x04, 32, 0]; // Eight dictionary bytes.
+    block.extend([0xf0, 1]);
+    block.extend([b'l'; 16]); // Extended literal count, then a short match.
+    block.extend([8, 0, 0x1f, b'l', 16, 0, 3]); // Next match has an extension.
+    block.extend([0x10, b's', 1, 0, 0x02, 8, 0]); // Offset 1 uses the general path.
+    block.extend([0xf0, 33]);
+    block.extend([b'e'; 48]);
+
+    let mut expected = Vec::from([b'd'; 8]);
+    expected.extend([b'l'; 43]);
+    expected.extend_from_slice(b"ssssslllsss");
+    expected.extend([b'e'; 48]);
+
+    let mut out = vec![0; expected.len()];
+    let n = decompress_into_with_dict(&block, &mut out, &[b'd'; 64]).unwrap();
+    assert_eq!(&out[..n], expected);
+}
+
+#[test]
 fn generated_json_dict_4k() {
     let corpus = json_payload(66_675);
     dict_roundtrip(&corpus, 4096);
