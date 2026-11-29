@@ -342,6 +342,42 @@ fn backtrack_match(
     }
 }
 
+/// Probe the current buffer and, for a split history, the dictionary. Clamp
+/// the loads to readable positions, then reject out-of-range entries with the
+/// byte comparisons. This lets AArch64 issue both loads before the branch.
+#[cfg(any(target_arch = "aarch64", test))]
+#[inline(always)]
+fn stream_match<'a, const USE_DICT: bool>(
+    input: &'a [u8],
+    dict: &'a [u8],
+    next_cur: usize,
+    cur: usize,
+    candidate: usize,
+    stream_offset: usize,
+    prefix: u32,
+) -> Option<(&'a [u8], usize, u16)> {
+    // A position before either slice wraps above its last readable index.
+    let input_pos = candidate.wrapping_sub(stream_offset);
+    let dict_pos = candidate.wrapping_sub(stream_offset - dict.len());
+    let distance = cur.wrapping_sub(input_pos);
+    let in_dict = USE_DICT && candidate < stream_offset;
+    let input_match = (rd32(input, input_pos.min(next_cur)) == prefix) & (input_pos < next_cur);
+    let dict_match = USE_DICT && dict.len() >= 4 && {
+        let last = dict.len() - 4;
+        (rd32(dict, dict_pos.min(last)) == prefix) & (dict_pos <= last)
+    };
+    if (input_match | dict_match) & (distance <= MAX_DISTANCE) {
+        let (source, pos) = if in_dict {
+            (dict, dict_pos)
+        } else {
+            (input, input_pos)
+        };
+        Some((source, pos, distance as u16))
+    } else {
+        None
+    }
+}
+
 /// Core block compression loop, monomorphized over hash table type and dict mode.
 ///
 /// `NEAR`: dict and input fit in one window, so every candidate from this
@@ -451,12 +487,10 @@ pub(crate) fn compress_core<
         cur = 1;
     }
 
-    // Most paths carry the 8 bytes at the next search position and compare
-    // their first 4 from a register. Paths with a stream offset and no dict
-    // (epoch reuse, linked frame blocks) keep the offset in a register;
-    // carrying the bytes too made them spill, so they carry only the hash and
-    // read the bytes at `cur` for a candidate.
-    let carry_hash = HAS_OFFSET && !USE_DICT;
+    // Offset paths without a dictionary usually carry just the hash to avoid
+    // spills. The AArch64 ratio loop keeps the prefix for its parallel probes.
+    let parallel_probes = cfg!(target_arch = "aarch64") && HAS_OFFSET && FILL && !NEAR && !READONLY;
+    let carry_hash = HAS_OFFSET && !USE_DICT && !parallel_probes;
     let mut forward_bytes = rd64(input, cur);
     let mut forward_hash = T::hash(forward_bytes);
     // The 4 bytes at `cur`, read there as `bytes`. `cur.min(next_cur)` is
@@ -506,8 +540,27 @@ pub(crate) fn compress_core<
 
             debug_assert!(READONLY || candidate <= input_stream_offset + cur);
 
-            // Each branch reads the candidate's 4 bytes under a test the
-            // compiler can see bounds the read, so it drops the check.
+            #[cfg(target_arch = "aarch64")]
+            if parallel_probes {
+                if let Some((source, pos, distance)) = stream_match::<USE_DICT>(
+                    input,
+                    ext_dict,
+                    next_cur,
+                    cur,
+                    candidate,
+                    input_stream_offset,
+                    first4(bytes),
+                ) {
+                    candidate_source = source;
+                    candidate = pos;
+                    offset = distance;
+                    break;
+                }
+                cur = next_cur;
+                continue;
+            }
+            // Each branch bounds its candidate read so the compiler can
+            // eliminate the bounds check.
             let cand_bytes;
             let input_pos = candidate.wrapping_sub(input_stream_offset);
             if READONLY {
@@ -1536,6 +1589,29 @@ impl<const N: usize> Default for CompressorRefN<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_match_checks_unclamped_positions_and_distance() {
+        let input = vec![b'a'; MAX_DISTANCE + 8];
+        let dict = b"zzzzaaaa";
+        let prefix = rd32(&input, 0);
+        let probe = |cur, candidate| {
+            stream_match::<true>(&input, dict, cur + 1, cur, candidate, 100, prefix)
+        };
+
+        assert_eq!(probe(4, 101), Some((&input[..], 1, 3)));
+        assert_eq!(probe(4, 96), Some((&dict[..], 4, 8)));
+        // Both clamped reads find "aaaa", even for a stale entry or a prefix
+        // that straddles the dictionary end.
+        assert_eq!(probe(4, 91), None);
+        assert_eq!(probe(4, 97), None);
+        assert_eq!(probe(MAX_DISTANCE - 4, 96), Some((&dict[..], 4, u16::MAX)));
+        assert_eq!(probe(MAX_DISTANCE - 3, 96), None);
+        assert_eq!(
+            stream_match::<true>(&input, b"aaa", 5, 4, 97, 100, prefix),
+            None
+        );
+    }
 
     #[test]
     fn test_bug() {
