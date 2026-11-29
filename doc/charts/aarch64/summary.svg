@@ -1,0 +1,81 @@
+<svg viewBox="0 0 850 480" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+<rect x="0" y="0" width="850" height="480" opacity="1" fill="#0D1117" stroke="none"/>
+<text x="425" y="22" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="12.096774193548388" opacity="1" fill="#E6EDF3" font-weight="bold">
+12-file Silesia: LZ4 Pipeline @1 GB/s aggregate (lower is better)
+</text>
+<text x="425" y="40" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+Debian 13 AArch64 VM, Apple M5
+</text>
+<text x="22" y="190" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="9.67741935483871" opacity="1" fill="#E6EDF3" font-weight="bold" transform="rotate(270, 22, 190)">
+seconds / GB
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,254 830,254 "/>
+<text x="62" y="254" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+0.5
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,191 830,191 "/>
+<text x="62" y="191" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+1.0
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,127 830,127 "/>
+<text x="62" y="127" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+1.5
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,64 830,64 "/>
+<text x="62" y="64" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+2.0
+</text>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="2" points="70,318 830,318 "/>
+<rect x="108" y="189" width="50" height="129" opacity="1" fill="#60A5FA" stroke="none"/>
+<rect x="108" y="135" width="50" height="54" opacity="1" fill="#4680C4" stroke="none"/>
+<rect x="108" y="112" width="50" height="23" opacity="1" fill="#60A5FA" stroke="none"/>
+<rect x="160" y="204" width="50" height="114" opacity="1" fill="#F87171" stroke="none"/>
+<rect x="160" y="144" width="50" height="60" opacity="1" fill="#C45050" stroke="none"/>
+<rect x="160" y="123" width="50" height="21" opacity="1" fill="#F87171" stroke="none"/>
+<rect x="212" y="186" width="50" height="132" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="212" y="131" width="50" height="55" opacity="1" fill="#C47D08" stroke="none"/>
+<rect x="212" y="106" width="50" height="25" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="264" y="176" width="50" height="142" opacity="1" fill="#4ADE80" stroke="none"/>
+<rect x="264" y="121" width="50" height="55" opacity="1" fill="#3AAF60" stroke="none"/>
+<rect x="264" y="95" width="50" height="26" opacity="1" fill="#4ADE80" stroke="none"/>
+<text x="208" y="338" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="9.67741935483871" opacity="1" fill="#E6EDF3" font-weight="bold">
+Compressible
+</text>
+<rect x="488" y="223" width="50" height="95" opacity="1" fill="#60A5FA" stroke="none"/>
+<rect x="488" y="121" width="50" height="102" opacity="1" fill="#4680C4" stroke="none"/>
+<rect x="488" y="108" width="50" height="13" opacity="1" fill="#60A5FA" stroke="none"/>
+<rect x="540" y="275" width="50" height="43" opacity="1" fill="#F87171" stroke="none"/>
+<rect x="540" y="169" width="50" height="106" opacity="1" fill="#C45050" stroke="none"/>
+<rect x="540" y="159" width="50" height="10" opacity="1" fill="#F87171" stroke="none"/>
+<rect x="592" y="233" width="50" height="85" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="592" y="131" width="50" height="102" opacity="1" fill="#C47D08" stroke="none"/>
+<rect x="592" y="116" width="50" height="15" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="644" y="223" width="50" height="95" opacity="1" fill="#4ADE80" stroke="none"/>
+<rect x="644" y="121" width="50" height="102" opacity="1" fill="#3AAF60" stroke="none"/>
+<rect x="644" y="104" width="50" height="17" opacity="1" fill="#4ADE80" stroke="none"/>
+<text x="588" y="338" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="9.67741935483871" opacity="1" fill="#E6EDF3" font-weight="bold">
+Incompressible
+</text>
+<rect x="225" y="364" width="12" height="12" opacity="1" fill="#60A5FA" stroke="none"/>
+<text x="243" y="370" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+lz4 v1.10.0 (C, <tspan fill="#F85149">unsafe</tspan>)
+</text>
+<rect x="225" y="384" width="12" height="12" opacity="1" fill="#F87171" stroke="none"/>
+<text x="243" y="390" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+lz4rip (safe)
+</text>
+<rect x="455" y="364" width="12" height="12" opacity="1" fill="#F59E0B" stroke="none"/>
+<text x="473" y="370" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+lz4_flex v0.14.2 (<tspan fill="#F85149">unsafe</tspan>)
+</text>
+<rect x="455" y="384" width="12" height="12" opacity="1" fill="#4ADE80" stroke="none"/>
+<text x="473" y="390" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+lz4_flex v0.14.2 (safe)
+</text>
+<text x="215" y="428" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#E6EDF3">
+bright = compress + decompress
+</text>
+<text x="455" y="428" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+dim = transfer @1 GB/s
+</text>
+</svg>

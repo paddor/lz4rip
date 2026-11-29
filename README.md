@@ -69,6 +69,19 @@ lz4rip and C lz4 with the JCC erratum mitigation (see `.cargo/config.toml`).
 ![LZ4 Small Input Decode](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/small_decode.svg)
 </details>
 
+<details>
+<summary>AArch64 Silesia results (Apple M5, Debian 13 VM)</summary>
+
+![Apple M5 pipeline summary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/summary.svg)
+![Apple M5 per-file pipeline](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/pipeline.svg)
+![Apple M5 slice size sweep](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/sweep.svg)
+![Apple M5 full files with a 2 KiB dictionary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/dict2k.svg)
+![Apple M5 small slices with a 2 KiB dictionary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/structured/dict2k.svg)
+![Apple M5 small slices without a dictionary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/structured/no_dict.svg)
+![Apple M5 small input compression](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/small_encode.svg)
+![Apple M5 small input decompression](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/small_decode.svg)
+</details>
+
 ## Block format
 
 ```rust
@@ -269,6 +282,12 @@ compresses 1.4-2.5x as fast as HC level 2 on compressible data and 1.9-6.3x
 on incompressible data. Gray is lz4rip's default mode, for reference:
 
 ![LZ4 Ratio Modes Sweep](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/ratio_sweep.svg)
+
+<details>
+<summary>AArch64 ratio profile (Apple M5, Debian 13 VM)</summary>
+
+![Apple M5 ratio profile size sweep](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/ratio_sweep.svg)
+</details>
 
 ## Frame format
 
