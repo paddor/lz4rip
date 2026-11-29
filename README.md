@@ -97,18 +97,10 @@ FrameDecoder::new(&frame[..]).read_to_end(&mut output)?;
 ```
 
 The `_into` functions write into caller buffers and need no `alloc`.
-`decompress_append` appends to a `Vec`. More in [`examples/`](https://github.com/paddor/lz4rip/tree/main/examples):
-
-| Example | Shows |
-|---|---|
-| [`quickstart`](https://github.com/paddor/lz4rip/blob/main/examples/quickstart.rs) | block, dictionary and frame round trips |
-| [`no_alloc`](https://github.com/paddor/lz4rip/blob/main/examples/no_alloc.rs) | caller buffers, stack tables, smaller tables |
-| [`dictionary`](https://github.com/paddor/lz4rip/blob/main/examples/dictionary.rs) | training a dictionary |
-| [`ratio`](https://github.com/paddor/lz4rip/blob/main/examples/ratio.rs) | the ratio profile |
-| [`frame`](https://github.com/paddor/lz4rip/blob/main/examples/frame.rs) | linked blocks, frame dictionaries, one frame per record |
-| [`validate`](https://github.com/paddor/lz4rip/blob/main/examples/validate.rs) | checking untrusted blocks without decoding them |
-
-Run one with `cargo run --example frame`.
+`decompress_append` appends to a `Vec`. The
+[examples](https://github.com/paddor/lz4rip/tree/main/examples) cover
+caller buffers and small tables, dictionary training, the ratio profile,
+frames and block validation.
 
 ## Ratio profile
 
