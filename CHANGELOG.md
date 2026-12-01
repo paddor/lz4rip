@@ -21,6 +21,11 @@
   of 1 to 64 KiB in 2.6% less (geomean, up to 8% on xml and reymont). An
   Apple M5 gains about 1%. Decoding with a dictionary is unchanged.
 
+### Fixed
+
+- The `lz4rip-core`, `lz4rip-decode` and `lz4rip-encode` packages
+  include the MIT `LICENSE` file. Only the `lz4rip` package did.
+
 ## [0.12.11] - 2026-11-29
 
 ### Changed
