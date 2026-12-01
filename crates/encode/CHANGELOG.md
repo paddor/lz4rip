@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.10.21] - 2026-12-01
+
 ### Added
 
 - `compress_append` and `compress_ratio_append`, and `compress_append` on
