@@ -97,7 +97,8 @@ FrameDecoder::new(&frame[..]).read_to_end(&mut output)?;
 ```
 
 The `_into` functions write into caller buffers and need no `alloc`.
-`decompress_append` appends to a `Vec`. The
+`compress_append` and `decompress_append` append to a `Vec`;
+`compress_append` zero-fills about as much as it writes. The
 [examples](https://github.com/paddor/lz4rip/tree/main/examples) cover
 caller buffers and small tables, dictionary training, the ratio profile,
 frames and block validation.

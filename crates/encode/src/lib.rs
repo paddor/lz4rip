@@ -29,7 +29,9 @@ pub use compress::{
     get_maximum_output_size,
 };
 #[cfg(feature = "alloc")]
-pub use compress::{compress, compress_ratio, compress_ratio_into};
+pub use compress::{
+    compress, compress_append, compress_ratio, compress_ratio_append, compress_ratio_into,
+};
 #[cfg(feature = "alloc")]
 pub use compressor::{
     Compressor, CompressorN, DictCompressor, DictCompressorN, RatioCompressor, RatioDictCompressor,

@@ -6,9 +6,9 @@ use alloc::vec::Vec;
 
 use crate::compress::{
     CompressorRefN, DEFAULT_DICT_ENTRIES, DEFAULT_NODICT_ENTRIES, HashTableU32U16, RatioDictTables,
-    RatioSmallTable, RatioTable, compress_dict_tables, compress_ratio_dict_tables,
-    compress_ratio_into_sink_with_dict, compress_ratio_tables, finish_vec, get_maximum_output_size,
-    init_dict,
+    RatioSmallTable, RatioTable, VecSink, compress_dict_tables, compress_ratio_dict_tables,
+    compress_ratio_into_sink_with_dict, compress_ratio_tables, compress_ratio_with_dict_out,
+    finish_vec, get_maximum_output_size, init_dict,
 };
 use lz4rip_core::CompressError;
 use lz4rip_core::SliceSink;
@@ -67,6 +67,13 @@ impl<const N: usize> CompressorN<N> {
         output: &mut [u8],
     ) -> Result<usize, CompressError> {
         self.inner.compress_into(input, output)
+    }
+
+    /// Compress `input` and append it to `output`, returning the number of
+    /// bytes appended. See [`compress_append`](crate::compress_append) for
+    /// how `output` grows.
+    pub fn compress_append(&mut self, input: &[u8], output: &mut Vec<u8>) -> usize {
+        self.inner.compress_append(input, output)
     }
 
     /// Compress `input` into a new `Vec<u8>`.
@@ -166,7 +173,35 @@ impl<const N: usize> DictCompressorN<N> {
             pristine,
             main_base,
         } = self;
-        compress_dict_tables(table, pristine, main_base, dict, input, output)
+        compress_dict_tables(
+            table,
+            pristine,
+            main_base,
+            dict,
+            input,
+            &mut SliceSink::new(output, 0),
+        )
+    }
+
+    /// Compress `input` and append it to `output`, returning the number of
+    /// bytes appended. See [`compress_append`](crate::compress_append) for
+    /// how `output` grows.
+    pub fn compress_append(&mut self, input: &[u8], output: &mut Vec<u8>) -> usize {
+        let DictCompressorN {
+            dict,
+            table,
+            pristine,
+            main_base,
+        } = self;
+        compress_dict_tables(
+            table,
+            pristine,
+            main_base,
+            dict,
+            input,
+            &mut VecSink::new(output, input),
+        )
+        .unwrap()
     }
 
     /// Compress `input` into a new `Vec<u8>`.
@@ -245,8 +280,22 @@ impl RatioCompressor {
             &mut self.small_offset,
             &mut self.large,
             input,
-            output,
+            &mut SliceSink::new(output, 0),
         )
+    }
+
+    /// Compress `input` and append it to `output`, returning the number of
+    /// bytes appended. See [`compress_append`](crate::compress_append) for
+    /// how `output` grows.
+    pub fn compress_append(&mut self, input: &[u8], output: &mut Vec<u8>) -> usize {
+        compress_ratio_tables(
+            &mut self.small,
+            &mut self.small_offset,
+            &mut self.large,
+            input,
+            &mut VecSink::new(output, input),
+        )
+        .unwrap()
     }
 
     /// Compress `input` into a new `Vec<u8>`.
@@ -328,7 +377,23 @@ impl RatioDictCompressor {
                 b"",
             );
         }
-        compress_ratio_dict_tables(&mut self.tables, &self.dict, input, output)
+        compress_ratio_dict_tables(
+            &mut self.tables,
+            &self.dict,
+            input,
+            &mut SliceSink::new(output, 0),
+        )
+    }
+
+    /// Compress `input` and append it to `output`, returning the number of
+    /// bytes appended. See [`compress_append`](crate::compress_append) for
+    /// how `output` grows.
+    pub fn compress_append(&mut self, input: &[u8], output: &mut Vec<u8>) -> usize {
+        let sink = &mut VecSink::new(output, input);
+        if self.dict.is_empty() {
+            return compress_ratio_with_dict_out::<false, _>(input, sink, b"").unwrap();
+        }
+        compress_ratio_dict_tables(&mut self.tables, &self.dict, input, sink).unwrap()
     }
 
     /// Compress `input` into a new `Vec<u8>`.
