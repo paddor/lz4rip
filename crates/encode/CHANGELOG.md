@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The package includes the MIT `LICENSE` file.
+
 ## [0.10.20] - 2026-11-29
 
 ### Changed
