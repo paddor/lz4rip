@@ -115,6 +115,17 @@ incompressible input gives, skips the fill. Sizes from 128 KiB are capped at
 `255 * input.len()`, the most a block can decode to, since callers often read
 them from untrusted headers.
 
+`compress_append` cannot write into spare capacity either, and
+zero-filling the worst case first touches every page of a fresh buffer.
+It reserves the worst case but zero-fills 64 KiB at a time. When a
+sequence or the final literal run may not fit, the compress loop records
+it and returns; `Out::drive` zero-fills more, writes it and calls the loop
+again, which resumes after it, so the bytes equal a fixed buffer's. Only a
+sequence that fails the short form's 19-byte test is checked: checking
+every sequence cost 6%. For a `Sink`, `Out::GROWS` is false and none of
+this is compiled. On 2 MiB chunks into fresh buffers, this takes 10% less
+time than zero-filling the worst case, with half the page faults.
+
 ## Dictionary compression
 
 The dict is hashed once, every 3rd position, into the pristine table. Each

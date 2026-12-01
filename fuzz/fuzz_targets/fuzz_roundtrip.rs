@@ -41,6 +41,13 @@ fuzz_target!(|input: Input| {
     let decomp_len = decompress_into(&comp_buf[..comp_len], &mut decomp_buf).unwrap();
     assert_eq!(&payload[..], &decomp_buf[..decomp_len]);
 
+    // append API: same bytes as `compress`, after what the `Vec` held
+    let mut appended = input.data[..input.data.len().min(7)].to_vec();
+    let prefix = appended.len();
+    assert_eq!(lz4rip::compress_append(&payload, &mut appended), compressed.len());
+    assert_eq!(&appended[..prefix], &input.data[..prefix]);
+    assert_eq!(&appended[prefix..], &compressed[..]);
+
     // ratio profile: one-shot and reusable compressor give the same output
     let ratio = lz4rip::compress_ratio(&payload);
     assert_eq!(decompress(&ratio, payload.len()).unwrap(), payload);
@@ -57,10 +64,17 @@ fuzz_target!(|input: Input| {
 
     // One plain compressor over many chunks: whether a chunk reuses the
     // table depends on its size and on how well earlier chunks compressed.
+    // A twin appending into one `Vec` writes the same bytes.
     let mut plain = lz4rip::block::Compressor::new();
+    let mut twin = lz4rip::block::Compressor::new();
+    let mut stream = Vec::new();
     for _ in 0..input.rounds {
         for c in payload.chunks(input.plain_chunk as usize) {
-            assert_eq!(decompress(&plain.compress(c), c.len()).unwrap(), c);
+            let block = plain.compress(c);
+            assert_eq!(decompress(&block, c.len()).unwrap(), c);
+            let start = stream.len();
+            assert_eq!(twin.compress_append(c, &mut stream), block.len());
+            assert_eq!(&stream[start..], &block[..]);
         }
     }
 });
