@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `lz4rip_perf_verify` in `bench/`, a performance gate. It measures
+  throughput and ratio of the block, dictionary, ratio-profile and frame
+  paths, from 64 B messages to 4 MiB streams, in three builds, and fails
+  when a case falls below this machine's floor in the ignored `.perf_hw`.
+  See "Performance gate" in `DEVELOPMENT.md`.
+
 ## [0.12.11] - 2026-11-29
 
 ### Changed

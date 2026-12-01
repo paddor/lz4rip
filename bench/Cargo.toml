@@ -5,6 +5,8 @@ publish = false
 edition = "2024"
 
 [dependencies]
+lz4rip = { path = ".." }
+libc = "0.2"
 plotters = { version = "0.3", default-features = false, features = ["svg_backend", "line_series"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
