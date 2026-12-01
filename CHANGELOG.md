@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.12] - 2026-12-01
+
 ### Added
 
 - `lz4rip_perf_verify` in `bench/`, a performance gate. It measures
