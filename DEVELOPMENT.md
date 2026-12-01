@@ -5,6 +5,82 @@
 Run `scripts/test-all.sh` for formatting, Clippy, correctness tests, and
 feature checks, in that order.
 
+## Performance gate
+
+`lz4rip_perf_verify` measures throughput and ratio for the ways lz4rip is
+used: one-shot block calls, a kept `Compressor`, the ratio profile,
+dictionary compressors, `FrameEncoder` with independent, linked and
+ratio-profile blocks, and the matching decoders (`decompress`,
+`decompress_into`, a dictionary `Decompressor`, `FrameDecoder`). Inputs run
+from 64 B messages to 4 MiB streams: generated logs, sensor records,
+training metric points, random bytes, Arrow-like `Int64` and `Float64`
+columns, and slices of every Silesia file. It fails when a case falls below
+its floor. Each case runs in a fresh worker process pinned to one CPU and
+reports the best of 7 rounds; a pass over the 78 cases takes about 30 s
+per build. Like the bench, the gate calls lz4rip through a library crate
+(`bench/src/lib.rs`). Small cases move by up to 20% with where the heap puts
+their buffers, so workers run with a fixed `argv[0]` and fixed-size corpus
+paths: where the binary and the corpus lie does not change the results.
+
+```sh
+cargo run --release --manifest-path bench/Cargo.toml --bin lz4rip_perf_verify -- \
+  --builds all
+```
+
+Code generation differs between builds, so `--builds` builds the gate several
+ways and runs each, serially:
+
+| Build | Flags |
+|-------|-------|
+| `repo` | the repository's `.cargo/config.toml`: the JCC erratum flag on x86_64, none elsewhere |
+| `portable` | no rustflags, as dependent crates build |
+| `portable-lto` | portable with fat LTO and one codegen unit |
+
+Without `--builds`, the gate runs as built, which is `repo` from the
+repository root. On AArch64, `repo` and `portable` use the same flags.
+
+Floors are per machine and per build, in the ignored `.perf_hw` at the
+repository root:
+
+```text
+[portable.compressor]
+1k_mb_s=439.2
+1k_ratio=1.853
+```
+
+Keys are `<case>_mb_s` and, for encode cases, `<case>_ratio`. Without the
+file, loose smoke floors catch only collapses. To set floors, run a
+known-good build on an idle machine and review the file:
+
+```sh
+cargo run --release --manifest-path bench/Cargo.toml --bin lz4rip_perf_verify -- \
+  --builds all --repeat 5 --suggest 0.95 > .perf_hw
+```
+
+`--suggest F` keeps `F` of each case's median throughput, or less for a case
+whose `--repeat` runs spread widely: three spreads below the median, but no
+less than 85%. On the Intel dev VM, five processes of one build spread by
+0.3-0.5% at the median and 1-2% at the 90th percentile. On the Apple M5 VM
+they spread by 1.2-1.7% and 5-7%, and single processes of a few `compressor`
+cases run up to 25% slower there, so those floors drop to 85%. Floors only
+hold for the machine and toolchain they were measured on; reset them from a
+known-good build after a toolchain update.
+
+Options: `--builds LIST` (comma-separated, or `all`), `--list`, `--case NAME`
+(a section or one case, repeatable), `--repeat N` (median of N worker
+processes), and `--measure-only`. `LZ4RIP_PERF_CPU` picks the pinned CPU
+(`none` to leave it unpinned), `LZ4RIP_PERF_ROUNDS` and `LZ4RIP_PERF_ROUND_MS`
+set the timing, `LZ4RIP_PERF_HW` names another floors file, and
+`LZ4RIP_PERF_CORPUS` another Silesia directory. Without all 12 Silesia files
+(`lz4rip_bench` downloads them to `corpus/silesia/`), the `silesia` cases are
+skipped. Each build goes to `perf-<build>` next to the gate's own target
+directory.
+
+Run the gate with `--builds all` before merging encoder or decoder changes
+and before each release. A case below its floor is measured once more,
+keeping the faster run. To compare two commits more finely than the floors
+allow, build the gate in a worktree for each and run them alternately.
+
 ## Benchmarks
 
 Set the CPU governor to `performance` before benchmarking to prevent frequency scaling from skewing results:
