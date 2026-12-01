@@ -1,6 +1,7 @@
 use lz4rip::block::{
-    DecompressError, Decompressor, DecompressorRef, DictCompressor, compress, decompress,
-    decompress_append, decompress_into,
+    Compressor, CompressorRef, DecompressError, Decompressor, DecompressorRef, DictCompressor,
+    DictCompressorRef, RatioCompressor, RatioDictCompressor, compress, compress_append,
+    compress_ratio, compress_ratio_append, decompress, decompress_append, decompress_into,
 };
 
 /// Mixes literal runs, runs with periods 1 to 20, and copies of earlier
@@ -218,4 +219,89 @@ fn literal_only_blocks_match_into() {
             }
         }
     }
+}
+
+/// Inputs for the compress-append tests: up to 2 MiB, so outputs pass the
+/// 64 KiB zero-fill step many times.
+fn compress_inputs() -> Vec<Vec<u8>> {
+    let mut inputs: Vec<Vec<u8>> = [0, 1, 12, 13, 100, 1024, 5000, 70_000, 2 << 20]
+        .into_iter()
+        .enumerate()
+        .map(|(i, len)| mixed_payload(len, i as u64 + 11))
+        .collect();
+    inputs.push(vec![0u8; 3 << 20]);
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    inputs.push(
+        (0..300_000)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state as u8
+            })
+            .collect(),
+    );
+    inputs
+}
+
+/// Appends each input with `append` after a prefix and checks the bytes
+/// equal `compress`'s and `decode` back.
+fn check_compress_append(
+    mut compress: impl FnMut(&[u8]) -> Vec<u8>,
+    mut append: impl FnMut(&[u8], &mut Vec<u8>) -> usize,
+    decode: impl Fn(&[u8], usize) -> Vec<u8>,
+) {
+    for input in compress_inputs() {
+        let want = compress(&input);
+        let mut out = b"prefix".to_vec();
+        let n = append(&input, &mut out);
+        assert_eq!(n, want.len(), "len {}", input.len());
+        assert_eq!(&out[..6], b"prefix");
+        assert!(out[6..] == want[..], "len {}", input.len());
+        assert!(decode(&out[6..], input.len()) == input);
+    }
+}
+
+fn plain(block: &[u8], len: usize) -> Vec<u8> {
+    decompress(block, len).unwrap()
+}
+
+#[test]
+fn compress_append_matches_compress() {
+    check_compress_append(compress, compress_append, plain);
+    check_compress_append(compress_ratio, compress_ratio_append, plain);
+
+    let (mut a, mut b) = (Compressor::new(), Compressor::new());
+    check_compress_append(|i| a.compress(i), |i, o| b.compress_append(i, o), plain);
+    let (mut a, mut b) = (CompressorRef::new(), CompressorRef::new());
+    check_compress_append(|i| a.compress(i), |i, o| b.compress_append(i, o), plain);
+    let (mut a, mut b) = (RatioCompressor::new(), RatioCompressor::new());
+    check_compress_append(|i| a.compress(i), |i, o| b.compress_append(i, o), plain);
+}
+
+#[test]
+fn dict_compress_append_matches_compress() {
+    let dict = mixed_payload(4096, 21);
+    let decoder = Decompressor::with_dict(&dict);
+    let decode = |block: &[u8], len| decoder.decompress(block, len).unwrap();
+    let (mut a, mut b) = (DictCompressor::new(&dict), DictCompressor::new(&dict));
+    check_compress_append(|i| a.compress(i), |i, o| b.compress_append(i, o), decode);
+    let (mut a, mut b) = (DictCompressorRef::new(&dict), DictCompressorRef::new(&dict));
+    check_compress_append(|i| a.compress(i), |i, o| b.compress_append(i, o), decode);
+    let (mut a, mut b) = (
+        RatioDictCompressor::new(&dict),
+        RatioDictCompressor::new(&dict),
+    );
+    check_compress_append(|i| a.compress(i), |i, o| b.compress_append(i, o), decode);
+}
+
+#[test]
+fn compress_append_twice_concatenates() {
+    let a = mixed_payload(70_000, 31);
+    let b = mixed_payload(900, 32);
+    let mut out = Vec::new();
+    let n = compress_append(&a, &mut out);
+    compress_append(&b, &mut out);
+    assert_eq!(decompress(&out[..n], a.len()).unwrap(), a);
+    assert_eq!(decompress(&out[n..], b.len()).unwrap(), b);
 }

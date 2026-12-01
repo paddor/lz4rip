@@ -136,54 +136,59 @@ fn seeded_pair<T: HashTable>(new: fn() -> T, dict: &[u8]) -> (T, T) {
 /// with the dict), as C lz4 copies a dict's state for larger inputs. Output
 /// equals `compress_ratio_into_sink_with_dict::<true>`.
 #[cfg(feature = "alloc")]
-pub(crate) fn compress_ratio_dict_tables(
+pub(crate) fn compress_ratio_dict_tables<S: Out>(
     tables: &mut RatioDictTables,
     dict: &[u8],
     input: &[u8],
-    output: &mut [u8],
+    output: &mut S,
 ) -> Result<usize, CompressError> {
     debug_assert!(dict.len() >= MINMATCH && dict.len() <= WINDOW_SIZE);
-    let mut sink = SliceSink::new(output, 0);
     let span = dict.len() + input.len();
     if span <= RATIO_SMALL_LIMIT {
         let (pristine, table) = tables
             .small
             .get_or_insert_with(|| seeded_pair(RatioSmallTable::new, dict));
         table.copy_from(pristine);
-        compress_core::<_, true, true, false, true, RATIO_SKIP, false, _>(
-            input,
-            0,
-            &mut sink,
-            table,
-            dict,
-            dict.len(),
-        )
+        output.drive(|output| {
+            compress_core::<_, true, true, false, true, RATIO_SKIP, false, _>(
+                input,
+                0,
+                output,
+                table,
+                dict,
+                dict.len(),
+            )
+        })
     } else if span < u16::MAX as usize {
         let (pristine, table) = tables
             .mid
             .get_or_insert_with(|| seeded_pair(RatioMidTable::new, dict));
         table.copy_from(pristine);
-        compress_core::<_, true, true, false, true, RATIO_SKIP, true, _>(
-            input,
-            0,
-            &mut sink,
-            table,
-            dict,
-            dict.len(),
-        )
+        output.drive(|output| {
+            compress_core::<_, true, true, false, true, RATIO_SKIP, true, _>(
+                input,
+                0,
+                output,
+                table,
+                dict,
+                dict.len(),
+            )
+        })
     } else {
         let (pristine, table) = tables
             .large
             .get_or_insert_with(|| seeded_pair(RatioTable::new, dict));
         table.copy_from(pristine);
-        compress_core::<_, true, true, false, false, RATIO_SKIP, true, _>(
-            input,
-            0,
-            &mut sink,
-            table,
-            dict,
-            dict.len(),
-        )
+        output.drive(|output| {
+            compress_core::<_, true, true, false, false, RATIO_SKIP, true, _>(
+                input,
+                0,
+                output,
+                table,
+                dict,
+                dict.len(),
+            )
+        })
     }
 }
 
@@ -266,6 +271,234 @@ pub fn write_integer(output: &mut impl Sink, mut n: usize) {
 // buffer. Each write splits bytes off its front: one length test per write,
 // and the window takes two registers (pointer, length) where a buffer and
 // position take three.
+
+/// Output of the compress loops: a [`Sink`], which holds the worst case up
+/// front, or (with `alloc`) a `Vec` that grows as the loops write
+/// (`GROWS`). A loop that runs out of room in a growing output records the
+/// sequence it found in a [`Deferred`] and returns; [`Out::drive`] grows
+/// the output, writes that sequence and calls the loop again, which resumes
+/// after it. For a `Sink`, `GROWS` is false and none of this is compiled.
+pub(crate) trait Out {
+    /// [`Sink::STOP_IF_NOT_SMALLER`].
+    const STOP: bool;
+    /// The output grows on demand instead of holding the worst case.
+    const GROWS: bool;
+    /// Input position to resume at (`GROWS` only).
+    fn resume(&self) -> usize;
+    /// The buffer, the write position in it, and (`GROWS` only) where to
+    /// record a deferred sequence.
+    fn parts(&mut self) -> (&mut [u8], &mut usize, Option<&mut Deferred>);
+    /// Runs `compress`, a compress loop on this output, to the end of the
+    /// input. Returns the bytes written.
+    fn drive(
+        &mut self,
+        compress: impl FnMut(&mut Self) -> Result<usize, CompressError>,
+    ) -> Result<usize, CompressError>;
+}
+
+impl<S: Sink> Out for S {
+    const STOP: bool = S::STOP_IF_NOT_SMALLER;
+    const GROWS: bool = false;
+
+    #[inline(always)]
+    fn resume(&self) -> usize {
+        0
+    }
+
+    #[inline(always)]
+    fn parts(&mut self) -> (&mut [u8], &mut usize, Option<&mut Deferred>) {
+        let (out, pos) = self.output_mut_with_pos();
+        (out, pos, None)
+    }
+
+    #[inline(always)]
+    fn drive(
+        &mut self,
+        mut compress: impl FnMut(&mut Self) -> Result<usize, CompressError>,
+    ) -> Result<usize, CompressError> {
+        compress(self)
+    }
+}
+
+/// What a compress loop left for [`Out::drive`] to write when a growing
+/// output ran out of room.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DeferredKind {
+    /// Nothing: the loop finished the block.
+    #[default]
+    None,
+    /// The sequence in [`Deferred`]. The loop resumes at `resume`.
+    Sequence,
+    /// The final literal run from `literal_start`. The block ends with it.
+    Last,
+}
+
+/// A sequence a compress loop found but had no room to write.
+///
+/// Without `alloc` no output grows, and nothing reads it.
+#[cfg_attr(not(feature = "alloc"), allow(dead_code))]
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Deferred {
+    pub(crate) kind: DeferredKind,
+    /// Input position after the sequence's match.
+    pub(crate) resume: usize,
+    pub(crate) literal_start: usize,
+    pub(crate) lit_len: usize,
+    pub(crate) offset: u16,
+    pub(crate) match_len: usize,
+}
+
+/// Bytes a sequence with these lengths may take, at least the 19 of
+/// `emit_sequence`'s short form. `x >> 7` is at least `x / 255`.
+#[inline(always)]
+pub(crate) fn sequence_bound(lit_len: usize, match_len: usize) -> usize {
+    lit_len + (lit_len >> 7) + (match_len >> 7) + 19
+}
+
+/// Bytes a final literal run of `lit_len` bytes may take.
+#[inline(always)]
+pub(crate) fn last_literals_bound(lit_len: usize) -> usize {
+    lit_len + (lit_len >> 7) + 2
+}
+
+/// Records `deferred` for [`Out::drive`] and marks the bytes before
+/// `rest_len` written.
+#[cold]
+#[inline(never)]
+fn defer(
+    slot: Option<&mut Deferred>,
+    deferred: Deferred,
+    pos: &mut usize,
+    start: usize,
+    total: usize,
+    rest_len: usize,
+) -> Result<usize, CompressError> {
+    finish_output(pos, start, total, rest_len);
+    if let Some(slot) = slot {
+        *slot = deferred;
+    }
+    Err(CompressError::OutputTooSmall)
+}
+
+/// Bytes a growing output zero-fills at a time, so compressing touches
+/// about as much memory as it writes.
+#[cfg(feature = "alloc")]
+const GROW_STEP: usize = 64 * 1024;
+
+/// A `Vec` the compressed bytes are appended to. It reserves the worst case
+/// for `input` but zero-fills only up to `GROW_STEP` past what the compress
+/// loops have written.
+#[cfg(feature = "alloc")]
+pub(crate) struct VecSink<'a> {
+    vec: &'a mut Vec<u8>,
+    /// The input the compress loops run on, for deferred sequences.
+    input: &'a [u8],
+    /// Length of `vec` before this block.
+    start: usize,
+    /// `start` plus the worst case for `input`.
+    limit: usize,
+    pos: usize,
+    /// Zero-fill step, `GROW_STEP` outside tests.
+    step: usize,
+    deferred: Deferred,
+}
+
+#[cfg(feature = "alloc")]
+impl<'a> VecSink<'a> {
+    pub(crate) fn new(vec: &'a mut Vec<u8>, input: &'a [u8]) -> Self {
+        Self::with_step(vec, input, GROW_STEP)
+    }
+
+    fn with_step(vec: &'a mut Vec<u8>, input: &'a [u8], step: usize) -> Self {
+        let start = vec.len();
+        let max = get_maximum_output_size(input.len());
+        vec.reserve(max);
+        vec.resize(start + max.min(step), 0);
+        VecSink {
+            vec,
+            input,
+            start,
+            limit: start + max,
+            pos: start,
+            step,
+            deferred: Deferred::default(),
+        }
+    }
+
+    /// Zero-fills up to `step` past `pos`, and at least `need`.
+    fn grow(&mut self, need: usize) {
+        let len = (self.pos + need.max(self.step))
+            .min(self.limit)
+            .max(self.pos + need);
+        if len > self.vec.len() {
+            self.vec.resize(len, 0);
+        }
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl Out for VecSink<'_> {
+    const STOP: bool = false;
+    const GROWS: bool = true;
+
+    fn resume(&self) -> usize {
+        self.deferred.resume
+    }
+
+    fn parts(&mut self) -> (&mut [u8], &mut usize, Option<&mut Deferred>) {
+        (
+            self.vec.as_mut_slice(),
+            &mut self.pos,
+            Some(&mut self.deferred),
+        )
+    }
+
+    fn drive(
+        &mut self,
+        mut compress: impl FnMut(&mut Self) -> Result<usize, CompressError>,
+    ) -> Result<usize, CompressError> {
+        self.deferred = Deferred::default();
+        loop {
+            self.deferred.kind = DeferredKind::None;
+            let result = compress(self);
+            let d = self.deferred;
+            match d.kind {
+                DeferredKind::None => {
+                    if let Err(e) = result {
+                        self.vec.truncate(self.start);
+                        return Err(e);
+                    }
+                    break;
+                }
+                DeferredKind::Sequence => {
+                    self.grow(sequence_bound(d.lit_len, d.match_len));
+                    let rest = &mut self.vec[self.pos..];
+                    let len = rest.len();
+                    let left = emit_sequence(
+                        rest,
+                        self.input,
+                        d.literal_start,
+                        d.lit_len,
+                        d.offset,
+                        d.match_len,
+                    )
+                    .len();
+                    self.pos += len - left;
+                }
+                DeferredKind::Last => {
+                    self.grow(last_literals_bound(self.input.len() - d.literal_start));
+                    let rest = &mut self.vec[self.pos..];
+                    let len = rest.len();
+                    let left = handle_last_literals(rest, self.input, d.literal_start);
+                    self.pos += len - left;
+                    break;
+                }
+            }
+        }
+        self.vec.truncate(self.pos);
+        Ok(self.pos - self.start)
+    }
+}
 
 /// Write `byte` to the front of `rest`.
 #[inline(always)]
@@ -389,7 +622,7 @@ pub(crate) fn compress_internal<
     const HAS_OFFSET: bool,
     const READONLY: bool,
     const NEAR: bool,
-    S: Sink,
+    S: Out,
 >(
     input: &[u8],
     input_pos: usize,
@@ -419,7 +652,7 @@ pub(crate) fn compress_core<
     const NEAR: bool,
     const SKIP: usize,
     const FILL: bool,
-    S: Sink,
+    S: Out,
 >(
     input: &[u8],
     input_pos: usize,
@@ -428,6 +661,8 @@ pub(crate) fn compress_core<
     ext_dict: &[u8],
     input_stream_offset: usize,
 ) -> Result<usize, CompressError> {
+    // A growing output starts at 0 and resumes after a deferred sequence.
+    let input_pos = if S::GROWS { output.resume() } else { input_pos };
     let input = if NEAR {
         input
     } else {
@@ -455,21 +690,36 @@ pub(crate) fn compress_core<
     }
     // `input_pos` is not kept for the test: one more live value in the
     // search loop cost compressible frame blocks up to 6%.
-    assert!(!S::STOP_IF_NOT_SMALLER || input_pos == 0);
+    assert!(!S::STOP || input_pos == 0);
     let input_stream_offset = if HAS_OFFSET { input_stream_offset } else { 0 };
-    let (out, out_pos) = output.output_mut_with_pos();
+    let (out, out_pos, deferred) = output.parts();
     let out_start = *out_pos;
     let mut rest = &mut out[out_start..];
     let out_total = rest.len();
-    if out_total < get_maximum_output_size(input.len() - input_pos) {
+    if !S::GROWS && out_total < get_maximum_output_size(input.len() - input_pos) {
         return Err(CompressError::OutputTooSmall);
     }
 
     // The first test is implied by the second, but tells the compiler
     // `input.len() >= LZ4_MIN_LENGTH` without knowing `input_pos`. The search
     // loop needs that to read without bounds checks when the call comes from
-    // another crate, where the compiler cannot see the arguments.
-    if input.len() < LZ4_MIN_LENGTH || input.len() - input_pos < LZ4_MIN_LENGTH {
+    // another crate, where the compiler cannot see the arguments. A growing
+    // output resuming after a sequence searches on up to `end_pos_check`,
+    // as the loop would have, so its output equals a fixed buffer's.
+    let tail = if S::GROWS && input_pos > 0 {
+        input_pos > input.len() - MFLIMIT
+    } else {
+        input.len() - input_pos < LZ4_MIN_LENGTH
+    };
+    if input.len() < LZ4_MIN_LENGTH || tail {
+        if S::GROWS && rest.len() < last_literals_bound(input.len() - input_pos) {
+            let last = Deferred {
+                kind: DeferredKind::Last,
+                literal_start: input_pos,
+                ..Deferred::default()
+            };
+            return defer(deferred, last, out_pos, out_start, out_total, rest.len());
+        }
         let left = handle_last_literals(rest, input, input_pos);
         return Ok(finish_output(out_pos, out_start, out_total, left));
     }
@@ -516,10 +766,16 @@ pub(crate) fn compress_core<
             let next_cur = cur + step;
 
             if next_cur > end_pos_check + 1 {
-                if S::STOP_IF_NOT_SMALLER
-                    && not_smaller(out_total - rest.len(), input, literal_start)
-                {
+                if S::STOP && not_smaller(out_total - rest.len(), input, literal_start) {
                     return Err(CompressError::OutputTooSmall);
+                }
+                if S::GROWS && rest.len() < last_literals_bound(input.len() - literal_start) {
+                    let last = Deferred {
+                        kind: DeferredKind::Last,
+                        literal_start,
+                        ..Deferred::default()
+                    };
+                    return defer(deferred, last, out_pos, out_start, out_total, rest.len());
                 }
                 let left = handle_last_literals(rest, input, literal_start);
                 return Ok(finish_output(out_pos, out_start, out_total, left));
@@ -669,14 +925,39 @@ pub(crate) fn compress_core<
                 table.put_at(hash, cur - 2 + input_stream_offset);
             }
 
-            rest = emit_sequence(
-                rest,
-                input,
-                literal_start,
-                lit_len,
-                offset,
-                duplicate_length,
-            );
+            if S::GROWS {
+                let room = rest.len();
+                match try_emit_sequence(
+                    rest,
+                    input,
+                    literal_start,
+                    lit_len,
+                    offset,
+                    duplicate_length,
+                ) {
+                    Some(tail) => rest = tail,
+                    None => {
+                        let seq = Deferred {
+                            kind: DeferredKind::Sequence,
+                            resume: cur,
+                            literal_start,
+                            lit_len,
+                            offset,
+                            match_len: duplicate_length,
+                        };
+                        return defer(deferred, seq, out_pos, out_start, out_total, room);
+                    }
+                }
+            } else {
+                rest = emit_sequence(
+                    rest,
+                    input,
+                    literal_start,
+                    lit_len,
+                    offset,
+                    duplicate_length,
+                );
+            }
             literal_start = cur;
 
             if !USE_DICT && cur <= end_pos_check {
@@ -754,7 +1035,7 @@ pub fn seed_table_with_input<const N: usize>(
 
 /// Dual-table compression for `CompressorRef::with_dict`.
 #[inline(never)]
-fn compress_with_dict_table<T: HashTable, S: Sink>(
+fn compress_with_dict_table<T: HashTable, S: Out>(
     input: &[u8],
     output: &mut S,
     table: &mut T,
@@ -770,28 +1051,46 @@ fn compress_with_dict_table<T: HashTable, S: Sink>(
     ensure_stream_bounds(input_stream_offset, input.len(), ext_dict.len())?;
     #[cfg(not(target_pointer_width = "32"))]
     assert_stream_bounds(input_stream_offset, input.len(), ext_dict.len());
-    let (out, out_pos) = output.output_mut_with_pos();
+    // A growing output starts at 0 and resumes after a deferred sequence.
+    let resume = if S::GROWS { output.resume() } else { 0 };
+    let (out, out_pos, deferred) = output.parts();
     let out_start = *out_pos;
     let mut rest = &mut out[out_start..];
     let out_total = rest.len();
-    if out_total < get_maximum_output_size(input.len()) {
+    if !S::GROWS && out_total < get_maximum_output_size(input.len()) {
         return Err(CompressError::OutputTooSmall);
     }
 
     if input.len() < LZ4_MIN_LENGTH {
+        if S::GROWS && rest.len() < last_literals_bound(input.len()) {
+            let last = Deferred {
+                kind: DeferredKind::Last,
+                ..Deferred::default()
+            };
+            return defer(deferred, last, out_pos, out_start, out_total, rest.len());
+        }
         let left = handle_last_literals(rest, input, 0);
         return Ok(finish_output(out_pos, out_start, out_total, left));
     }
 
     let end_pos_check = input.len() - MFLIMIT;
     let mut literal_start = 0;
-
-    let hash = T::get_hash_at(input, 0);
-    table.put_at(hash, main_base);
     let mut cur = 1;
+    if S::GROWS && resume > 0 {
+        literal_start = resume;
+        cur = resume;
+    } else {
+        let hash = T::get_hash_at(input, 0);
+        table.put_at(hash, main_base);
+    }
 
-    // Hash of the bytes at the next search position.
-    let mut forward_hash = T::get_hash_at(input, cur);
+    // Hash of the bytes at the next search position. Past `end_pos_check`
+    // (only when resuming) the search loop ends before reading it.
+    let mut forward_hash = if S::GROWS && cur > end_pos_check {
+        0
+    } else {
+        T::get_hash_at(input, cur)
+    };
 
     loop {
         let mut candidate;
@@ -805,6 +1104,14 @@ fn compress_with_dict_table<T: HashTable, S: Sink>(
             let next_cur = cur + step;
 
             if next_cur > end_pos_check + 1 {
+                if S::GROWS && rest.len() < last_literals_bound(input.len() - literal_start) {
+                    let last = Deferred {
+                        kind: DeferredKind::Last,
+                        literal_start,
+                        ..Deferred::default()
+                    };
+                    return defer(deferred, last, out_pos, out_start, out_total, rest.len());
+                }
                 let left = handle_last_literals(rest, input, literal_start);
                 return Ok(finish_output(out_pos, out_start, out_total, left));
             }
@@ -879,14 +1186,39 @@ fn compress_with_dict_table<T: HashTable, S: Sink>(
         let hash = T::hash(rd64_upto(input, cur - 2, input.len() - 8));
         table.put_at(hash, cur - 2 + main_base);
 
-        rest = emit_sequence(
-            rest,
-            input,
-            literal_start,
-            lit_len,
-            offset,
-            duplicate_length,
-        );
+        if S::GROWS {
+            let room = rest.len();
+            match try_emit_sequence(
+                rest,
+                input,
+                literal_start,
+                lit_len,
+                offset,
+                duplicate_length,
+            ) {
+                Some(tail) => rest = tail,
+                None => {
+                    let seq = Deferred {
+                        kind: DeferredKind::Sequence,
+                        resume: cur,
+                        literal_start,
+                        lit_len,
+                        offset,
+                        match_len: duplicate_length,
+                    };
+                    return defer(deferred, seq, out_pos, out_start, out_total, room);
+                }
+            }
+        } else {
+            rest = emit_sequence(
+                rest,
+                input,
+                literal_start,
+                lit_len,
+                offset,
+                duplicate_length,
+            );
+        }
         literal_start = cur;
 
         if cur <= end_pos_check {
@@ -941,14 +1273,62 @@ fn emit_sequence<'a>(
     rest
 }
 
+/// [`emit_sequence`] for a growing output: `None`, with nothing written,
+/// when the sequence may not fit in `rest`. A short sequence takes the same
+/// single test as in `emit_sequence`; only the rest test
+/// [`sequence_bound`]. Testing the bound for every sequence instead made
+/// `compress_append` 6% slower on 2 MiB Silesia chunks.
+#[inline(always)]
+fn try_emit_sequence<'a>(
+    rest: &'a mut [u8],
+    input: &[u8],
+    literal_start: usize,
+    lit_len: usize,
+    offset: u16,
+    match_len: usize,
+) -> Option<&'a mut [u8]> {
+    if lit_len < 0xF && match_len < 0xF {
+        let src = input
+            .get(literal_start..)
+            .and_then(<[u8]>::first_chunk::<16>);
+        if let (Some(seq), Some(src)) = (rest.first_chunk_mut::<19>(), src) {
+            seq[0] = ((lit_len as u8) << 4) | match_len as u8;
+            seq[1..17].copy_from_slice(src);
+            seq[1 + lit_len..3 + lit_len].copy_from_slice(&offset.to_le_bytes());
+            return Some(&mut rest[3 + lit_len..]);
+        }
+    }
+    if rest.len() < sequence_bound(lit_len, match_len) {
+        return None;
+    }
+    Some(emit_sequence(
+        rest,
+        input,
+        literal_start,
+        lit_len,
+        offset,
+        match_len,
+    ))
+}
+
 /// Compress `input` into `output` with optional dictionary data.
+#[inline]
 pub fn compress_into_sink_with_dict<const USE_DICT: bool>(
     input: &[u8],
     output: &mut impl Sink,
+    dict_data: &[u8],
+) -> Result<usize, CompressError> {
+    compress_with_dict_out::<USE_DICT, _>(input, output, dict_data)
+}
+
+/// [`compress_into_sink_with_dict`] into any [`Out`].
+pub(crate) fn compress_with_dict_out<const USE_DICT: bool, S: Out>(
+    input: &[u8],
+    output: &mut S,
     mut dict_data: &[u8],
 ) -> Result<usize, CompressError> {
     if USE_DICT && dict_data.len() < MINMATCH {
-        return compress_into_sink_with_dict::<false>(input, output, b"");
+        return compress_with_dict_out::<false, S>(input, output, b"");
     }
     // NOTE: a one-shot call makes its table per call (8 KB here, up to 64 KB
     // with the ratio profile). Kept: the reusable compressors
@@ -956,37 +1336,52 @@ pub fn compress_into_sink_with_dict<const USE_DICT: bool>(
     if dict_data.len() + input.len() < u16::MAX as usize {
         let mut dict: HashTableU32U16 = HashTableU32U16::new();
         init_dict(&mut dict, &mut dict_data);
-        compress_internal::<_, USE_DICT, USE_DICT, false, true, _>(
-            input,
-            0,
-            output,
-            &mut dict,
-            dict_data,
-            dict_data.len(),
-        )
+        output.drive(|output| {
+            compress_internal::<_, USE_DICT, USE_DICT, false, true, _>(
+                input,
+                0,
+                output,
+                &mut dict,
+                dict_data,
+                dict_data.len(),
+            )
+        })
     } else {
         let mut dict: HashTableU32 = HashTableU32::new();
         init_dict(&mut dict, &mut dict_data);
-        compress_internal::<_, USE_DICT, USE_DICT, false, false, _>(
-            input,
-            0,
-            output,
-            &mut dict,
-            dict_data,
-            dict_data.len(),
-        )
+        output.drive(|output| {
+            compress_internal::<_, USE_DICT, USE_DICT, false, false, _>(
+                input,
+                0,
+                output,
+                &mut dict,
+                dict_data,
+                dict_data.len(),
+            )
+        })
     }
 }
 
 /// [`compress_into_sink_with_dict`] with the ratio profile.
 #[cfg(feature = "alloc")]
+#[inline]
 pub fn compress_ratio_into_sink_with_dict<const USE_DICT: bool>(
     input: &[u8],
     output: &mut impl Sink,
+    dict_data: &[u8],
+) -> Result<usize, CompressError> {
+    compress_ratio_with_dict_out::<USE_DICT, _>(input, output, dict_data)
+}
+
+/// [`compress_ratio_into_sink_with_dict`] into any [`Out`].
+#[cfg(feature = "alloc")]
+pub(crate) fn compress_ratio_with_dict_out<const USE_DICT: bool, S: Out>(
+    input: &[u8],
+    output: &mut S,
     mut dict_data: &[u8],
 ) -> Result<usize, CompressError> {
     if USE_DICT && dict_data.len() < MINMATCH {
-        return compress_ratio_into_sink_with_dict::<false>(input, output, b"");
+        return compress_ratio_with_dict_out::<false, S>(input, output, b"");
     }
     if dict_data.len() > WINDOW_SIZE {
         dict_data = &dict_data[dict_data.len() - WINDOW_SIZE..];
@@ -999,36 +1394,42 @@ pub fn compress_ratio_into_sink_with_dict<const USE_DICT: bool>(
             return compress_ratio_epoch(&mut table, 1, input, output);
         }
         init_dict(&mut table, &mut dict_data);
-        compress_core::<_, USE_DICT, USE_DICT, false, true, RATIO_SKIP, false, _>(
-            input,
-            0,
-            output,
-            &mut table,
-            dict_data,
-            dict_data.len(),
-        )
+        output.drive(|output| {
+            compress_core::<_, USE_DICT, USE_DICT, false, true, RATIO_SKIP, false, _>(
+                input,
+                0,
+                output,
+                &mut table,
+                dict_data,
+                dict_data.len(),
+            )
+        })
     } else if span < u16::MAX as usize {
         let mut table = HashTableU32U16::<RATIO_ENTRIES>::new();
         init_dict(&mut table, &mut dict_data);
-        compress_core::<_, USE_DICT, USE_DICT, false, true, RATIO_SKIP, true, _>(
-            input,
-            0,
-            output,
-            &mut table,
-            dict_data,
-            dict_data.len(),
-        )
+        output.drive(|output| {
+            compress_core::<_, USE_DICT, USE_DICT, false, true, RATIO_SKIP, true, _>(
+                input,
+                0,
+                output,
+                &mut table,
+                dict_data,
+                dict_data.len(),
+            )
+        })
     } else {
         let mut table = RatioTable::new();
         init_dict(&mut table, &mut dict_data);
-        compress_core::<_, USE_DICT, USE_DICT, false, false, RATIO_SKIP, true, _>(
-            input,
-            0,
-            output,
-            &mut table,
-            dict_data,
-            dict_data.len(),
-        )
+        output.drive(|output| {
+            compress_core::<_, USE_DICT, USE_DICT, false, false, RATIO_SKIP, true, _>(
+                input,
+                0,
+                output,
+                &mut table,
+                dict_data,
+                dict_data.len(),
+            )
+        })
     }
 }
 
@@ -1063,16 +1464,18 @@ pub(crate) fn compress_ratio_into_sink_with_table_inner<
 /// table or earlier calls, fail the `input_pos < next_cur` test. A reused
 /// table gives the same output as a fresh one.
 #[cfg(feature = "alloc")]
-fn compress_ratio_epoch<S: Sink>(
+fn compress_ratio_epoch<S: Out>(
     table: &mut RatioSmallTable,
     offset: usize,
     input: &[u8],
     output: &mut S,
 ) -> Result<usize, CompressError> {
     debug_assert!(offset >= 1 && offset + input.len() <= u16::MAX as usize);
-    compress_core::<_, false, true, false, true, RATIO_SKIP, false, _>(
-        input, 0, output, table, b"", offset,
-    )
+    output.drive(|output| {
+        compress_core::<_, false, true, false, true, RATIO_SKIP, false, _>(
+            input, 0, output, table, b"", offset,
+        )
+    })
 }
 
 /// Compress `input` with the ratio profile using caller-owned tables.
@@ -1081,14 +1484,13 @@ fn compress_ratio_epoch<S: Sink>(
 /// positions start in `small`. `large` is made by the first input above
 /// `RATIO_SMALL_LIMIT`.
 #[cfg(feature = "alloc")]
-pub(crate) fn compress_ratio_tables(
+pub(crate) fn compress_ratio_tables<S: Out>(
     small: &mut RatioSmallTable,
     small_offset: &mut usize,
     large: &mut Option<RatioTable>,
     input: &[u8],
-    output: &mut [u8],
+    output: &mut S,
 ) -> Result<usize, CompressError> {
-    let mut sink = SliceSink::new(output, 0);
     if input.len() <= RATIO_EPOCH_THRESHOLD {
         // Reuse `small` instead of clearing it (8 KB) per call. Each call
         // stores its positions above the last call's. Clear only when `u16`
@@ -1099,14 +1501,16 @@ pub(crate) fn compress_ratio_tables(
         }
         let offset = *small_offset;
         *small_offset += input.len();
-        compress_ratio_epoch(small, offset, input, &mut sink)
+        compress_ratio_epoch(small, offset, input, output)
     } else if input.len() <= RATIO_SMALL_LIMIT {
         small.clear();
         // Positions from 0 to `input.len()` are in `small` now.
         *small_offset = input.len();
-        compress_core::<_, false, false, false, true, RATIO_SKIP, false, _>(
-            input, 0, &mut sink, small, b"", 0,
-        )
+        output.drive(|output| {
+            compress_core::<_, false, false, false, true, RATIO_SKIP, false, _>(
+                input, 0, output, small, b"", 0,
+            )
+        })
     } else {
         // A new table is clear already.
         let large = match large {
@@ -1117,13 +1521,17 @@ pub(crate) fn compress_ratio_tables(
             None => large.insert(RatioTable::new()),
         };
         if input.len() < u16::MAX as usize {
-            compress_core::<_, false, false, false, true, RATIO_SKIP, true, _>(
-                input, 0, &mut sink, large, b"", 0,
-            )
+            output.drive(|output| {
+                compress_core::<_, false, false, false, true, RATIO_SKIP, true, _>(
+                    input, 0, output, large, b"", 0,
+                )
+            })
         } else {
-            compress_core::<_, false, false, false, false, RATIO_SKIP, true, _>(
-                input, 0, &mut sink, large, b"", 0,
-            )
+            output.drive(|output| {
+                compress_core::<_, false, false, false, false, RATIO_SKIP, true, _>(
+                    input, 0, output, large, b"", 0,
+                )
+            })
         }
     }
 }
@@ -1223,6 +1631,20 @@ pub fn compress(input: &[u8]) -> Vec<u8> {
     finish_vec(compressed, max_compressed_size, compressed_len)
 }
 
+/// Compress all bytes of `input` and append them to `output`. Returns the
+/// number of bytes appended.
+///
+/// The bytes equal [`compress`]'s. `output` reserves
+/// [`get_maximum_output_size`]`(input.len())` bytes of capacity, but grows
+/// in zero-filled steps of up to 64 KiB as the compressor writes, instead of
+/// by that many zeroed bytes up front. So a large input touches about as
+/// much memory as it compresses to: in a fresh buffer, each page touched
+/// costs a page fault. Spare capacity is left to the caller.
+#[cfg(feature = "alloc")]
+pub fn compress_append(input: &[u8], output: &mut Vec<u8>) -> usize {
+    compress_with_dict_out::<false, _>(input, &mut VecSink::new(output, input), b"").unwrap()
+}
+
 /// Compress all bytes of `input` into `output` with the ratio profile.
 ///
 /// Output is smaller than [`compress_into`]'s, and compression slower. Up
@@ -1253,6 +1675,15 @@ pub fn compress_ratio(input: &[u8]) -> Vec<u8> {
     let mut compressed = vec![0u8; max];
     let len = compress_ratio_into(input, &mut compressed).unwrap();
     finish_vec(compressed, max, len)
+}
+
+/// Compress all bytes of `input` with the ratio profile and append them to
+/// `output`. Returns the number of bytes appended. See
+/// [`compress_ratio_into`] for the profile and [`compress_append`] for how
+/// `output` grows.
+#[cfg(feature = "alloc")]
+pub fn compress_ratio_append(input: &[u8], output: &mut Vec<u8>) -> usize {
+    compress_ratio_with_dict_out::<false, _>(input, &mut VecSink::new(output, input), b"").unwrap()
 }
 
 /// A reusable no-dict block compressor with `N` hash-table entries.
@@ -1320,8 +1751,22 @@ impl<const N: usize> CompressorRefN<N> {
             &mut self.stream_offset,
             &mut self.compressible,
             input,
-            output,
+            &mut SliceSink::new(output, 0),
         )
+    }
+
+    /// Compress `input` and append it to `output`, returning the number of
+    /// bytes appended. See [`compress_append`] for how `output` grows.
+    #[cfg(feature = "alloc")]
+    pub fn compress_append(&mut self, input: &[u8], output: &mut Vec<u8>) -> usize {
+        compress_plain_table(
+            &mut self.table,
+            &mut self.stream_offset,
+            &mut self.compressible,
+            input,
+            &mut VecSink::new(output, input),
+        )
+        .unwrap()
     }
 
     /// Compress `input` into a new `Vec<u8>`.
@@ -1413,8 +1858,23 @@ impl<'a, const N: usize> DictCompressorRefN<'a, N> {
             &mut self.main_base,
             self.dict,
             input,
-            output,
+            &mut SliceSink::new(output, 0),
         )
+    }
+
+    /// Compress `input` and append it to `output`, returning the number of
+    /// bytes appended. See [`compress_append`] for how `output` grows.
+    #[cfg(feature = "alloc")]
+    pub fn compress_append(&mut self, input: &[u8], output: &mut Vec<u8>) -> usize {
+        compress_dict_tables(
+            &mut self.table,
+            &mut self.pristine,
+            &mut self.main_base,
+            self.dict,
+            input,
+            &mut VecSink::new(output, input),
+        )
+        .unwrap()
     }
 
     /// Compress `input` into a new `Vec<u8>`.
@@ -1430,23 +1890,25 @@ impl<'a, const N: usize> DictCompressorRefN<'a, N> {
 /// Compress `input` using the dict main + pristine tables. Shared by
 /// [`CompressorRef::compress_into`] and the owning [`Compressor`] so the dict
 /// branch logic lives in one place regardless of how the tables are stored.
-pub(crate) fn compress_dict_tables<const N: usize>(
+pub(crate) fn compress_dict_tables<const N: usize, S: Out>(
     table: &mut HashTableU32U16<N>,
     pristine: &mut HashTableU32U16<N>,
     main_base: &mut usize,
     dict: &[u8],
     input: &[u8],
-    output: &mut [u8],
+    output: &mut S,
 ) -> Result<usize, CompressError> {
     if input.len() <= DICT_READONLY_LIMIT && dict.len() + input.len() < u16::MAX as usize {
-        compress_internal::<_, true, true, true, true, _>(
-            input,
-            0,
-            &mut SliceSink::new(output, 0),
-            pristine,
-            dict,
-            dict.len(),
-        )
+        output.drive(|output| {
+            compress_internal::<_, true, true, true, true, _>(
+                input,
+                0,
+                output,
+                pristine,
+                dict,
+                dict.len(),
+            )
+        })
     } else if dict.len() + input.len() < u16::MAX as usize {
         // Main-table positions start at `main_base`, at least 1 so a cleared
         // table's zeros never pass as positions. Small inputs reuse the table
@@ -1458,15 +1920,9 @@ pub(crate) fn compress_dict_tables<const N: usize>(
         }
         let base = *main_base;
         *main_base += input.len();
-        compress_with_dict_table(
-            input,
-            &mut SliceSink::new(output, 0),
-            table,
-            pristine,
-            dict,
-            dict.len(),
-            base,
-        )
+        output.drive(|output| {
+            compress_with_dict_table(input, output, table, pristine, dict, dict.len(), base)
+        })
     } else {
         // dict + input >= 64 KB: positions overflow u16, so use a u32 table sized
         // to this compressor's `N` (honors the const-generic knob instead of
@@ -1475,14 +1931,16 @@ pub(crate) fn compress_dict_tables<const N: usize>(
         let mut u32_table = HashTableU32::<N>::new();
         let mut dict_data = dict;
         init_dict(&mut u32_table, &mut dict_data);
-        compress_internal::<_, true, true, false, false, _>(
-            input,
-            0,
-            &mut SliceSink::new(output, 0),
-            &mut u32_table,
-            dict_data,
-            dict_data.len(),
-        )
+        output.drive(|output| {
+            compress_internal::<_, true, true, false, false, _>(
+                input,
+                0,
+                output,
+                &mut u32_table,
+                dict_data,
+                dict_data.len(),
+            )
+        })
     }
 }
 
@@ -1490,12 +1948,12 @@ pub(crate) fn compress_dict_tables<const N: usize>(
 /// Shared by [`CompressorRef::compress_into`] and the owning [`Compressor`].
 /// `compressible` records whether the last input above
 /// `EPOCH_COMPRESSIBLE_THRESHOLD` compressed.
-pub(crate) fn compress_plain_table<const N: usize>(
+pub(crate) fn compress_plain_table<const N: usize, S: Out>(
     table: &mut HashTableU32<N>,
     stream_offset: &mut usize,
     compressible: &mut bool,
     input: &[u8],
-    output: &mut [u8],
+    output: &mut S,
 ) -> Result<usize, CompressError> {
     let len = input.len();
     let reuse_limit = if *compressible {
@@ -1514,43 +1972,30 @@ pub(crate) fn compress_plain_table<const N: usize>(
 
 /// [`compress_plain_table`] reusing the table for inputs up to `reuse_limit`.
 #[inline]
-fn compress_plain_table_with<const N: usize>(
+fn compress_plain_table_with<const N: usize, S: Out>(
     table: &mut HashTableU32<N>,
     stream_offset: &mut usize,
     reuse_limit: usize,
     input: &[u8],
-    output: &mut [u8],
+    output: &mut S,
 ) -> Result<usize, CompressError> {
     let offset = prepare_plain_table(table, stream_offset, input.len(), reuse_limit);
     if offset > 0 {
         // Epoch reuse: inputs up to `reuse_limit`, and entries from
         // earlier calls fail the `input_pos < next_cur` test.
-        compress_internal::<_, false, true, false, true, _>(
-            input,
-            0,
-            &mut SliceSink::new(output, 0),
-            table,
-            b"",
-            offset,
-        )
+        output.drive(|output| {
+            compress_internal::<_, false, true, false, true, _>(
+                input, 0, output, table, b"", offset,
+            )
+        })
     } else if input.len() <= MAX_DISTANCE + 1 {
-        compress_internal::<_, false, false, false, true, _>(
-            input,
-            0,
-            &mut SliceSink::new(output, 0),
-            table,
-            b"",
-            0,
-        )
+        output.drive(|output| {
+            compress_internal::<_, false, false, false, true, _>(input, 0, output, table, b"", 0)
+        })
     } else {
-        compress_internal::<_, false, false, false, false, _>(
-            input,
-            0,
-            &mut SliceSink::new(output, 0),
-            table,
-            b"",
-            0,
-        )
+        output.drive(|output| {
+            compress_internal::<_, false, false, false, false, _>(input, 0, output, table, b"", 0)
+        })
     }
 }
 
@@ -1672,5 +2117,200 @@ mod tests {
         assert!(n <= 14);
         let n = compress_into(&aaas[..15], &mut out).unwrap();
         assert!(n <= 15);
+    }
+
+    /// Literal runs, short-period runs and copies of earlier bytes, so a
+    /// block holds sequences of every length class.
+    #[cfg(feature = "alloc")]
+    fn mixed(len: usize, seed: u64) -> Vec<u8> {
+        let mut state = seed | 1;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut out = Vec::with_capacity(len);
+        while out.len() < len {
+            let r = next();
+            match r % 4 {
+                0 => {
+                    let n = 1 + (r >> 8) as usize % 300;
+                    out.extend((0..n).map(|_| next() as u8));
+                }
+                1 => {
+                    let period = 1 + (r >> 8) as usize % 9;
+                    let n = 4 + (r >> 16) as usize % 600;
+                    let byte = next() as u8;
+                    out.extend((0..n).map(|i| byte.wrapping_add((i % period) as u8)));
+                }
+                _ if out.len() < 64 => out.extend_from_slice(b"the quick brown fox jumps "),
+                _ => {
+                    let from = (r >> 8) as usize % out.len();
+                    let n = (4 + (r >> 32) as usize % 400).min(out.len() - from);
+                    out.extend_from_within(from..from + n);
+                }
+            }
+        }
+        out.truncate(len);
+        out
+    }
+
+    #[cfg(feature = "alloc")]
+    fn grow_inputs() -> Vec<Vec<u8>> {
+        let mut inputs = Vec::new();
+        for (i, len) in [
+            0, 1, 5, 12, 13, 14, 20, 64, 128, 129, 500, 1024, 1025, 4096, 4097, 9000, 70_000,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            inputs.push(mixed(len, i as u64 + 1));
+            inputs.push(vec![7u8; len]);
+        }
+        inputs.push(
+            (0..20_000u32)
+                .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+                .collect(),
+        );
+        inputs
+    }
+
+    /// Compresses each input into a buffer of the worst case and into a
+    /// growing `Vec` with each zero-fill step, with twin compressor states
+    /// (`fixed`, `grow`), and checks the bytes match. A 1-byte step defers
+    /// almost every sequence.
+    #[cfg(feature = "alloc")]
+    fn check_grow<T>(
+        mut new: impl FnMut() -> T,
+        mut fixed: impl FnMut(&mut T, &[u8], &mut SliceSink<'_>) -> Result<usize, CompressError>,
+        mut grow: impl FnMut(&mut T, &[u8], &mut VecSink<'_>) -> Result<usize, CompressError>,
+    ) {
+        let inputs = grow_inputs();
+        for step in [1, 19, 300, GROW_STEP] {
+            let (mut a, mut b) = (new(), new());
+            for (i, input) in inputs.iter().enumerate() {
+                let mut want = vec![0u8; get_maximum_output_size(input.len())];
+                let n = fixed(&mut a, input, &mut SliceSink::new(&mut want, 0)).unwrap();
+                want.truncate(n);
+                let prefix: &[u8] = if i % 3 == 0 { b"prefix" } else { b"" };
+                let mut got = prefix.to_vec();
+                let m = grow(
+                    &mut b,
+                    input,
+                    &mut VecSink::with_step(&mut got, input, step),
+                )
+                .unwrap();
+                assert_eq!(m, n, "len {} step {step}", input.len());
+                assert_eq!(&got[..prefix.len()], prefix);
+                assert!(
+                    got[prefix.len()..] == want,
+                    "len {} step {step}",
+                    input.len()
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn growing_output_matches_fixed_buffer() {
+        check_grow(
+            || (),
+            |_, i, o| compress_with_dict_out::<false, _>(i, o, b""),
+            |_, i, o| compress_with_dict_out::<false, _>(i, o, b""),
+        );
+        check_grow(
+            || (),
+            |_, i, o| compress_ratio_with_dict_out::<false, _>(i, o, b""),
+            |_, i, o| compress_ratio_with_dict_out::<false, _>(i, o, b""),
+        );
+        for dict in [mixed(2048, 99), mixed(60_000, 98)] {
+            check_grow(
+                || (),
+                |_, i, o| compress_with_dict_out::<true, _>(i, o, &dict),
+                |_, i, o| compress_with_dict_out::<true, _>(i, o, &dict),
+            );
+            check_grow(
+                || (),
+                |_, i, o| compress_ratio_with_dict_out::<true, _>(i, o, &dict),
+                |_, i, o| compress_ratio_with_dict_out::<true, _>(i, o, &dict),
+            );
+            check_grow(
+                RatioDictTables::default,
+                |t, i, o| compress_ratio_dict_tables(t, &dict, i, o),
+                |t, i, o| compress_ratio_dict_tables(t, &dict, i, o),
+            );
+            check_grow(
+                || DictCompressorRef::new(&dict),
+                |c, i, o| {
+                    compress_dict_tables(
+                        &mut c.table,
+                        &mut c.pristine,
+                        &mut c.main_base,
+                        c.dict,
+                        i,
+                        o,
+                    )
+                },
+                |c, i, o| {
+                    compress_dict_tables(
+                        &mut c.table,
+                        &mut c.pristine,
+                        &mut c.main_base,
+                        c.dict,
+                        i,
+                        o,
+                    )
+                },
+            );
+        }
+        check_grow(
+            CompressorRefN::<256>::new,
+            |c, i, o| {
+                compress_plain_table(
+                    &mut c.table,
+                    &mut c.stream_offset,
+                    &mut c.compressible,
+                    i,
+                    o,
+                )
+            },
+            |c, i, o| {
+                compress_plain_table(
+                    &mut c.table,
+                    &mut c.stream_offset,
+                    &mut c.compressible,
+                    i,
+                    o,
+                )
+            },
+        );
+        check_grow(
+            CompressorRef::new,
+            |c, i, o| {
+                compress_plain_table(
+                    &mut c.table,
+                    &mut c.stream_offset,
+                    &mut c.compressible,
+                    i,
+                    o,
+                )
+            },
+            |c, i, o| {
+                compress_plain_table(
+                    &mut c.table,
+                    &mut c.stream_offset,
+                    &mut c.compressible,
+                    i,
+                    o,
+                )
+            },
+        );
+        check_grow(
+            || (RatioSmallTable::new(), 1usize, None),
+            |(s, off, l), i, o| compress_ratio_tables(s, off, l, i, o),
+            |(s, off, l), i, o| compress_ratio_tables(s, off, l, i, o),
+        );
     }
 }

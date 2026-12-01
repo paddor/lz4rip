@@ -9,6 +9,18 @@
   paths, from 64 B messages to 4 MiB streams, in three builds, and fails
   when a case falls below this machine's floor in the ignored `.perf_hw`.
   See "Performance gate" in `DEVELOPMENT.md`.
+- `compress_append` and `compress_ratio_append`, and `compress_append` on
+  `Compressor`, `CompressorRef`, `DictCompressor`, `DictCompressorRef`,
+  `RatioCompressor` and `RatioDictCompressor`. They append a block to a
+  `Vec` with the same bytes as `compress`. The `Vec` reserves the worst
+  case but is zero-filled 64 KiB at a time as the compressor writes, so it
+  touches about as much memory as the block takes. Without `unsafe`, a
+  caller had to zero-fill the worst case first, or compress into a kept
+  buffer and copy. On 2 MiB Silesia chunks, each into a fresh buffer,
+  `compress_append` takes 10% less time than zero-filling the worst case
+  and compressing into it, with half the page faults. Where the memory is
+  already in use, it is within 1%; 256 B messages into a reused `Vec`
+  take 6 ns (3.5%) longer.
 
 ### Changed
 
