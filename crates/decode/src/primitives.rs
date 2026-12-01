@@ -78,12 +78,32 @@ fn copy_chunk<const N: usize>(buf: &mut [u8], src: usize, dst: usize) {
     store(buf, dst, chunk);
 }
 
-/// Copy match within `buf`: three sequential copies (`MATCH_CHUNK`,
-/// `MATCH_CHUNK`, then the rest of `SHORT_MATCH_MAX`) from `*dst_pos - offset`
-/// to `*dst_pos`. Correct for any offset >= `MATCH_CHUNK`. All copies index
-/// one window, so only the window costs a bounds check.
+/// Copy a short match that does not overlap its source (`offset >= advance`):
+/// one `SHORT_MATCH_MAX` load from `*dst_pos - offset`, then one store at
+/// `*dst_pos`. Bytes past `advance` are wildcopy slack. Sequential chunks would
+/// make each load wait for the store before it when the offset is short. Only
+/// the window costs a bounds check.
 #[inline(always)]
 pub(crate) fn wild_match_copy_18(
+    buf: &mut [u8],
+    dst_pos: &mut usize,
+    offset: usize,
+    advance: usize,
+) {
+    debug_assert!(offset >= advance);
+    debug_assert!(advance <= SHORT_MATCH_MAX);
+    let dst = *dst_pos;
+    let window = tail_window(buf, dst + SHORT_MATCH_MAX, offset + SHORT_MATCH_MAX);
+    copy_chunk::<SHORT_MATCH_MAX>(window, 0, offset);
+    *dst_pos += advance;
+}
+
+/// Copy a short match that may overlap its source (`offset >= MATCH_CHUNK`):
+/// three sequential copies (`MATCH_CHUNK`, `MATCH_CHUNK`, then the rest of
+/// `SHORT_MATCH_MAX`), each loading after the previous store. All copies index
+/// one window.
+#[inline(always)]
+pub(crate) fn wild_match_copy_18_overlap(
     buf: &mut [u8],
     dst_pos: &mut usize,
     offset: usize,
