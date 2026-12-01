@@ -17,6 +17,10 @@
   already in use, it is within 1%; 256 B messages into a reused `Vec`
   take 6 ns (3.5%) longer.
 
+### Fixed
+
+- The package includes the MIT `LICENSE` file.
+
 ## [0.10.20] - 2026-11-29
 
 ### Changed
