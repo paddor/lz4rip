@@ -10,6 +10,17 @@
   when a case falls below this machine's floor in the ignored `.perf_hw`.
   See "Performance gate" in `DEVELOPMENT.md`.
 
+### Changed
+
+- Without a dictionary, the block decoder copies a short match that does
+  not overlap its source in one 18-byte step instead of three dependent
+  8-byte steps, which made each load wait for the store before it when the
+  offset was short. Such matches at offsets of 4 to 7 now stay in the fast
+  loop too. On an i7-8700B, 64 KiB blocks of Int64 and Float64 columns
+  (Arrow shuffle data) decode in 23% and 21% less time, and Silesia blocks
+  of 1 to 64 KiB in 2.6% less (geomean, up to 8% on xml and reymont). An
+  Apple M5 gains about 1%. Decoding with a dictionary is unchanged.
+
 ## [0.12.11] - 2026-11-29
 
 ### Changed

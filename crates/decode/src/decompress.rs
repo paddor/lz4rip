@@ -217,6 +217,16 @@ pub(crate) fn decompress_internal<const USE_DICT: bool>(
     decompress_loop::<USE_DICT>(input, out, pos, ext_dict)
 }
 
+/// Smallest match offset the fast loop copies. Without a dictionary, a short
+/// match that does not overlap its source (offset at least its length) is one
+/// copy. With a dictionary, the loop keeps the sequential copy from
+/// `MATCH_CHUNK`: one more copy path there made small dictionary messages
+/// decode up to 17% slower with fat LTO.
+#[inline(always)]
+fn fast_min_offset<const USE_DICT: bool>(match_length: usize) -> usize {
+    if USE_DICT { MATCH_CHUNK } else { match_length }
+}
+
 /// Hot loop. Takes the output slice by value and decodes through a local
 /// sink, so the slice and position stay in registers instead of being
 /// reloaded from and stored to the caller's sink. Writes the final position
@@ -290,7 +300,7 @@ fn decompress_body<const USE_DICT: bool>(
                 let literal_length = (token >> ML_BITS) as usize;
                 if literal_length == RUN_MASK {
                     // Long literal with a one-byte length extension, then a
-                    // short match with offset >= `MATCH_CHUNK`. Needs
+                    // short match the fast copies take (`fast_min_offset`). Needs
                     // `LONG_CHUNK` bytes of headroom past the literal in both
                     // buffers: they cover the literal wildcopy, the offset
                     // and the match.
@@ -347,7 +357,9 @@ fn decompress_body<const USE_DICT: bool>(
                     let offset = u16::from_le_bytes(*offset_bytes) as usize;
                     let match_nib = (token & ML_MASK as u8) as usize;
                     let dst = op + literal_length;
-                    if match_nib == ML_MASK || offset < MATCH_CHUNK || offset > dst {
+                    let match_length = MINMATCH + match_nib;
+                    let min_offset = fast_min_offset::<USE_DICT>(match_length);
+                    if match_nib == ML_MASK || offset < min_offset || offset > dst {
                         break;
                     }
                     crate::primitives::copy_literals_32(
@@ -358,12 +370,16 @@ fn decompress_body<const USE_DICT: bool>(
                         literal_length,
                     );
                     let mut end = dst;
-                    crate::primitives::wild_match_copy_18(
-                        out,
-                        &mut end,
-                        offset,
-                        MINMATCH + match_nib,
-                    );
+                    if USE_DICT {
+                        crate::primitives::wild_match_copy_18_overlap(
+                            out,
+                            &mut end,
+                            offset,
+                            match_length,
+                        );
+                    } else {
+                        crate::primitives::wild_match_copy_18(out, &mut end, offset, match_length);
+                    }
                     *pos = end;
                     input_pos = literal_end + OFFSET_LEN;
                     if TOKEN_LOOKAHEAD {
@@ -382,14 +398,29 @@ fn decompress_body<const USE_DICT: bool>(
                 let match_nib = (token & ML_MASK as u8) as usize;
                 if match_nib != ML_MASK {
                     let match_length = MINMATCH + match_nib;
-                    if offset >= MATCH_CHUNK && offset <= dst {
+                    let min_offset = fast_min_offset::<USE_DICT>(match_length);
+                    if offset >= min_offset && offset <= dst {
                         crate::primitives::store(
                             out,
                             op,
                             *crate::primitives::chunk::<u8, WIDE_CHUNK>(window, TOKEN_LEN),
                         );
                         let mut end = dst;
-                        crate::primitives::wild_match_copy_18(out, &mut end, offset, match_length);
+                        if USE_DICT {
+                            crate::primitives::wild_match_copy_18_overlap(
+                                out,
+                                &mut end,
+                                offset,
+                                match_length,
+                            );
+                        } else {
+                            crate::primitives::wild_match_copy_18(
+                                out,
+                                &mut end,
+                                offset,
+                                match_length,
+                            );
+                        }
                         *pos = end;
                         input_pos = ip + TOKEN_LEN + OFFSET_LEN + literal_length;
                         if TOKEN_LOOKAHEAD {
@@ -416,6 +447,26 @@ fn decompress_body<const USE_DICT: bool>(
                             }
                             continue;
                         }
+                    }
+                    if !USE_DICT && offset >= MATCH_CHUNK && offset <= dst {
+                        crate::primitives::store(
+                            out,
+                            op,
+                            *crate::primitives::chunk::<u8, WIDE_CHUNK>(window, TOKEN_LEN),
+                        );
+                        let mut end = dst;
+                        crate::primitives::wild_match_copy_18_overlap(
+                            out,
+                            &mut end,
+                            offset,
+                            match_length,
+                        );
+                        *pos = end;
+                        input_pos = ip + TOKEN_LEN + OFFSET_LEN + literal_length;
+                        if TOKEN_LOOKAHEAD {
+                            next_token = window[TOKEN_LEN + OFFSET_LEN + literal_length];
+                        }
+                        continue;
                     }
                     break;
                 }
@@ -1007,6 +1058,37 @@ mod test {
                 expected,
                 "offset {offset}"
             );
+        }
+    }
+
+    #[test]
+    fn short_matches_at_every_offset_and_length() {
+        // 32 literals and a match, then short matches of every length at one
+        // offset, each after the same number of literals, then 64 trailing
+        // literals. Covers the fast loop's disjoint and overlapping match
+        // copies, after short and long literal runs.
+        for offset in 1..=24u16 {
+            for literals in [0usize, 1, 2, 7, 14, 15, 20] {
+                let mut block = vec![0xF0, 32 - 15];
+                block.extend((0..32).map(|i| 1 + i as u8));
+                block.extend(32u16.to_le_bytes());
+                for match_nib in 0..15u8 {
+                    block.push((literals.min(15) as u8) << 4 | match_nib);
+                    if literals >= 15 {
+                        block.push((literals - 15) as u8);
+                    }
+                    block.extend((0..literals).map(|i| 40 + i as u8 + match_nib));
+                    block.extend(offset.to_le_bytes());
+                }
+                block.extend([0xF0, 64 - 15]);
+                block.extend((0..64).map(|i| 100 + i as u8));
+                let expected = reference_decode(&block);
+                assert_eq!(
+                    decompress(&block, expected.len()).unwrap(),
+                    expected,
+                    "offset {offset}, {literals} literals"
+                );
+            }
         }
     }
 
