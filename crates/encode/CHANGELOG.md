@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+### Added
+
+- `Profile`, the compression profile: `Fast` (the default), `Standard` and
+  `Ratio`. It has one-shot `compress`, `compress_into` and
+  `compress_append`, and `Compressor::with_profile` and
+  `DictCompressor::with_profile` take it. `compress_ratio*`,
+  `RatioCompressor` and `RatioDictCompressor` stay, as shorthands for
+  `Profile::Ratio`.
+- The `Standard` profile, for data that is stored. Below 64 KiB of input it
+  uses lz4_flex's settings (4-byte hash, skip shift 5) and writes lz4_flex's
+  output, 13-31% faster in one-shot calls. From 64 KiB it keeps lz4_flex's
+  16 KB table with skip shift 4 (lz4_flex 5, `Fast` 3). On the 12 Silesia
+  files it writes 48.0% (`Fast` 51.5%, lz4_flex 47.7%, C lz4 47.6%) and
+  compresses at 516 MB/s (lz4_flex 440, C lz4 507), and lz4rip decodes it
+  28% faster than lz4_flex decodes its own output. Data that barely
+  compresses stays fast: x-ray at 5.6 GB/s, 3.8x lz4_flex. `Fast`
+  compresses Silesia 13% faster and x-ray 2.3x as fast. On the Apple M5
+  it compresses Silesia at 1097 MB/s (lz4_flex 936, C lz4 1022). A `Compressor`
+  with this profile makes its 8 KB and 16 KB tables on the first input
+  below and from 64 KiB, so one for small messages never makes the large
+  one.
+
+### Changed
+
+- One-shot compression of inputs under 64 KiB keeps its 8 KB table on the
+  stack instead of allocating one per call, and tables on the heap start
+  on a cache line. `malloc` aligns to 16 bytes, and zeroing an 8 KB table
+  16 bytes past a 32-byte boundary made a one-shot compression of 256 B
+  12% slower, depending on what the program had allocated before. One-shot
+  calls are now about 50% faster at 64 B and 25-35% faster at 256 B.
+
 ## [0.10.21] - 2026-12-01
 
 ### Added

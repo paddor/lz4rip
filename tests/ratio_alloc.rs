@@ -1,5 +1,6 @@
 #![cfg(feature = "alloc")]
-//! `RatioCompressor` makes its 64 KB table only for inputs above 4 KiB, so a
+//! `RatioCompressor` makes its 64 KB table only for inputs above 4 KiB, and a
+//! standard `Compressor` its 16 KB table only for inputs from 64 KiB, so a
 //! compressor per connection for small messages takes 8 KB. `heap_size`
 //! reports what each owning compressor holds.
 
@@ -7,8 +8,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use lz4rip::block::{
-    Compressor, Decompressor, DictCompressor, RatioCompressor, RatioDictCompressor, compress_ratio,
-    decompress, get_maximum_output_size,
+    Compressor, Decompressor, DictCompressor, Profile, RatioCompressor, RatioDictCompressor,
+    compress_ratio, decompress, get_maximum_output_size,
 };
 
 /// Tracks the largest request per thread, so tests running in parallel do not
@@ -152,4 +153,39 @@ fn heap_size_counts_what_compressors_hold() {
     }
     assert_eq!(ratio.heap_size(), 72 * 1024);
     assert_eq!(decomp.heap_size(), 2_000);
+}
+
+#[test]
+fn standard_compressor_makes_each_table_on_first_use() {
+    let small: Vec<Vec<u8>> = [64, 256, 1200, 4096, 60_000].map(text).into();
+    let large = text(200_000);
+    let mut output = vec![0u8; get_maximum_output_size(large.len())];
+    let mut back = vec![0u8; large.len()];
+    largest_since_reset();
+    let start = live_bytes();
+
+    // Inputs below 64 KiB make only the 8 KB table.
+    let mut comp = Compressor::with_profile(Profile::Standard);
+    // The box around its tables.
+    let boxed = comp.heap_size();
+    for input in &small {
+        let n = comp.compress_into(input, &mut output).unwrap();
+        let m = lz4rip::block::decompress_into(&output[..n], &mut back).unwrap();
+        assert_eq!(back[..m], input[..]);
+    }
+    assert!(largest_since_reset() <= 8 * 1024);
+    assert_eq!(comp.heap_size() - boxed, 8 * 1024);
+    assert_eq!(live_bytes() - start, comp.heap_size());
+
+    // The first larger one makes the 16 KB table, then reuses it.
+    comp.compress_into(&large, &mut output).unwrap();
+    assert_eq!(largest_since_reset(), 16 * 1024);
+    comp.compress_into(&large, &mut output).unwrap();
+    assert_eq!(largest_since_reset(), 0);
+    assert_eq!(comp.heap_size() - boxed, 24 * 1024);
+
+    // A compressor for large inputs never makes the small table.
+    let mut big = Compressor::with_profile(Profile::Standard);
+    big.compress_into(&large, &mut output).unwrap();
+    assert_eq!(big.heap_size() - boxed, 16 * 1024);
 }

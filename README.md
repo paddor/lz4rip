@@ -12,7 +12,9 @@ Fast LZ4 compression for Rust with no `unsafe`. Originally derived from
 - **No `unsafe`.** Every crate is `#![forbid(unsafe_code)]`.
 - **Small tables.** 8 KB by default, down to 512 B.
 - **Dictionary training** built in.
-- **Ratio profile.** Smaller output than C lz4, for formats that must stay LZ4.
+- **Three profiles.** `Fast` by default; `Standard` for about C lz4's and
+  lz4_flex's output size, compressed faster; `Ratio` for smaller output than
+  C lz4.
 - **`no_std`, no `alloc`, 32-bit and WebAssembly**
   ([JSR](https://jsr.io/@paddor/lz4rip), [npm](https://www.npmjs.com/package/@paddor/lz4rip)).
 
@@ -25,19 +27,21 @@ works.
 lz4rip is tuned for transfer speed, not ratio. It skips non-matching data
 sooner than C lz4 and lz4_flex. That costs about 9% ratio on compressible data
 (2.18x vs 2.39x), and makes compression faster, most of all on incompressible
-input. Below about 50 MB/s of bandwidth the ratio matters more; use the
-[ratio profile](#ratio-profile) there.
+input. For data that is stored, or below about 50 MB/s of bandwidth, the
+ratio matters more; use the [`Standard` or `Ratio` profile](#profiles) there.
 
 The charts are single-core, on an i7-8700B and an Apple M5 (Debian 13 VM),
 with state reused between messages. Each codec decodes its own output.
 
 ![LZ4 Pipeline Summary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/summary.svg)
+![LZ4 Speed vs Ratio](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/tradeoff.svg)
 
 <details>
 <summary>x86_64 details (per file, slice sizes, dictionaries, small inputs)</summary>
 
 ![LZ4 Pipeline Detail](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/pipeline.svg)
 ![LZ4 Size Sweep](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/sweep.svg)
+![LZ4 Size Sweep with a 2 KiB Dictionary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/sweep_dict2k.svg)
 ![LZ4 Dict 2K](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/dict2k.svg)
 ![LZ4 Structured Dict 2K](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/structured/dict2k.svg)
 ![LZ4 Structured No Dict](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/structured/no_dict.svg)
@@ -49,8 +53,10 @@ with state reused between messages. Each codec decodes its own output.
 <summary>AArch64 (Apple M5, Debian 13 VM)</summary>
 
 ![Apple M5 pipeline summary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/summary.svg)
+![Apple M5 speed vs ratio](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/tradeoff.svg)
 ![Apple M5 per-file pipeline](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/pipeline.svg)
 ![Apple M5 slice size sweep](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/sweep.svg)
+![Apple M5 slice size sweep with a 2 KiB dictionary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/sweep_dict2k.svg)
 ![Apple M5 full files with a 2 KiB dictionary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/dict2k.svg)
 ![Apple M5 small slices with a 2 KiB dictionary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/structured/dict2k.svg)
 ![Apple M5 small slices without a dictionary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/structured/no_dict.svg)
@@ -100,37 +106,83 @@ The `_into` functions write into caller buffers and need no `alloc`.
 `compress_append` and `decompress_append` append to a `Vec`;
 `compress_append` zero-fills about as much as it writes. The
 [examples](https://github.com/paddor/lz4rip/tree/main/examples) cover
-caller buffers and small tables, dictionary training, the ratio profile,
+caller buffers and small tables, dictionary training, profiles,
 frames and block validation.
 
-## Ratio profile
+## Profiles
 
-`compress_ratio`, `RatioCompressor`, `RatioDictCompressor` and
-`FrameEncoder::ratio_profile()` write smaller output, more slowly. Decoding
-does not change. Up to 4 KiB of input they use C lz4's settings and match its
-ratio. Larger inputs use a 64 KB table and also index the ends of each match.
-On x86_64, with each chunk compressed alone (output % / compression MB/s):
+Every profile writes the same LZ4 format; decoding does not change.
+
+| Profile | For | API |
+|---|---|---|
+| `Fast` (default) | messages and transfers, CPU-bound pipelines | `compress*`, `Compressor::new`, `DictCompressor::new`, `FrameEncoder::new` |
+| `Standard` | data that is stored: about C lz4's and lz4_flex's output size, compressed faster | `Profile::Standard.compress*`, `Compressor::with_profile`, `DictCompressor::with_profile`, `FrameEncoder::profile` |
+| `Ratio` | formats that must stay LZ4, where size matters more than CPU | `compress_ratio*`, `RatioCompressor`, `RatioDictCompressor`, `FrameEncoder::ratio_profile`, or `Profile::Ratio` with the calls above |
+
+```rust
+use lz4rip::block::{Compressor, Profile};
+
+let block = Profile::Standard.compress(input);
+let mut comp = Compressor::with_profile(Profile::Standard);
+let block = comp.compress(input);
+```
+
+On the 12 Silesia files, whole, on one i7-8700B core:
+
+| | output | compress | decompress |
+|---|---:|---:|---:|
+| lz4rip `Fast` | 51.5% | 584 MB/s | 3136 MB/s |
+| lz4rip `Standard` | 48.0% | 516 MB/s | 3061 MB/s |
+| lz4_flex 0.14.2 | 47.7% | 440 MB/s | 2385 MB/s |
+| C lz4 1.10.0 | 47.6% | 507 MB/s | 3332 MB/s |
+
+On the Apple M5 (Debian 13 VM) `Standard` compresses them at 1097 MB/s,
+lz4_flex at 936 MB/s and C lz4 at 1022 MB/s, to the same sizes.
+
+Below 64 KiB of input, `Standard` uses lz4_flex's settings and writes its
+output: on 64 B-32 KiB slices of Silesia, the same size to within 0.02%,
+compressed 13-31% faster in one-shot calls and 13-61% faster by a reused
+`Compressor`. From 64 KiB it keeps lz4_flex's 16 KB table but skips
+non-matching input sooner: one more byte per step every 16 misses, where
+lz4_flex waits 32. On the Silesia files that costs 0.7% of size (osdb, the
+worst, 2.8%) and makes compression 17% faster, 3.8x on x-ray (12-bit
+grayscale). A `Compressor` makes each table on the first input that needs
+it, so one that only sees small messages never holds the 16 KB table.
+
+`Fast` gives up 5-7% of size for more speed, most of all on data that barely
+compresses: x-ray runs at 13.1 GB/s with `Fast`, 5.6 GB/s with `Standard`,
+1.5 GB/s with lz4_flex and 1.3 GB/s with C lz4. `Fast` finishes compress,
+transfer and decompress sooner than `Standard` from about 20-55 MB/s of
+bandwidth up for messages under 64 KiB, and 140-170 MB/s for larger inputs.
+
+### Ratio
+
+`Ratio` writes smaller output than C lz4's default, more slowly. Up to 4 KiB
+of input it uses C lz4's settings and matches its ratio. Larger inputs use a
+64 KB table and also index the ends of each match. On x86_64, with each chunk
+compressed alone (output % / compression MB/s):
 
 | | Silesia 512 KiB | Markdown 512 KiB | mixed 64 KiB |
 |---|---:|---:|---:|
 | lz4rip | 51.6% / 580 MB/s | 48.9% / 454 MB/s | 52.9% / 530 MB/s |
-| lz4rip ratio profile | 44.5% / 377 MB/s | 40.5% / 321 MB/s | 46.9% / 422 MB/s |
+| lz4rip `Ratio` | 44.5% / 377 MB/s | 40.5% / 321 MB/s | 46.9% / 422 MB/s |
 | C lz4 | 47.8% / 509 MB/s | 44.1% / 429 MB/s | 48.6% / 450 MB/s |
 | lz4_flex | 47.9% / 508 MB/s | 44.1% / 417 MB/s | 49.1% / 492 MB/s |
 | C lz4 HC level 2 | 42.3% / 234 MB/s | 38.2% / 224 MB/s | 44.6% / 209 MB/s |
 
 C lz4's HC level 2 ([MID](https://github.com/paddor/lz4rip/blob/main/DESIGN.md#c-lz4s-hc-levels-and-mid),
-its fastest HC level) writes 5-6% smaller output. The ratio profile
+its fastest HC level) writes 5-6% smaller output. `Ratio`
 compresses 1.4-2x as fast on these chunks. On Silesia slices from 64 B to
-1 MiB it is 1.4-2.5x as fast on compressible data and 1.9-6.3x on
-incompressible data. Gray is lz4rip's default mode:
+1 MiB it is 1.5-2.4x as fast on compressible data and 2.0-6.3x on
+incompressible data (Apple M5: 1.5-2.8x and 1.8-7.5x). The slice sweep draws
+all three profiles; `Ratio` and HC level 2 are dotted:
 
-![LZ4 Ratio Modes Sweep](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/ratio_sweep.svg)
+![LZ4 Size Sweep](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/sweep.svg)
 
 <details>
-<summary>AArch64 ratio profile (Apple M5, Debian 13 VM)</summary>
+<summary>AArch64 (Apple M5, Debian 13 VM)</summary>
 
-![Apple M5 ratio profile size sweep](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/ratio_sweep.svg)
+![Apple M5 slice size sweep](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/aarch64/sweep.svg)
 </details>
 
 ## Features

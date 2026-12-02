@@ -8,9 +8,9 @@ feature checks, in that order.
 ## Performance gate
 
 `lz4rip_perf_verify` measures throughput and ratio for the ways lz4rip is
-used: one-shot block calls, a kept `Compressor`, the ratio profile,
-dictionary compressors, `FrameEncoder` with independent, linked and
-ratio-profile blocks, and the matching decoders (`decompress`,
+used: one-shot block calls, a kept `Compressor`, the standard and ratio
+profiles, dictionary compressors, `FrameEncoder` with independent, linked,
+standard and ratio-profile blocks, and the matching decoders (`decompress`,
 `decompress_into`, a dictionary `Decompressor`, `FrameDecoder`). Inputs run
 from 64 B messages to 4 MiB streams: generated logs, sensor records,
 training metric points, random bytes, Arrow-like `Int64` and `Float64`
@@ -32,12 +32,21 @@ ways and runs each, serially:
 
 | Build | Flags |
 |-------|-------|
-| `repo` | the repository's `.cargo/config.toml`: the JCC erratum flag on x86_64, none elsewhere |
-| `portable` | no rustflags, as dependent crates build |
+| `repo` | the repository's `.cargo/config.toml`: the JCC erratum flag on x86_64; elsewhere every function on a 64-byte line |
+| `portable` | as dependent crates build, but every function on a 64-byte line (`-Cllvm-args=-align-all-functions=6`) |
 | `portable-lto` | portable with fat LTO and one codegen unit |
 
-Without `--builds`, the gate runs as built, which is `repo` from the
-repository root. On AArch64, `repo` and `portable` use the same flags.
+Without the JCC erratum flag, a hot loop's speed on Skylake-family CPUs
+depends on its address mod 32, and any code placed before it moves that
+address: the same encoder loop ran 11% slower at 0 mod 32 than at 16. The
+portable builds pin every function to a 64-byte line, so a change elsewhere
+in the binary cannot move them below their floors. On AArch64 the `repo`
+build has no other flags and is pinned too: on the Apple M5, a kept
+`Compressor` on 64 B inputs measured 20% apart at two placements of the same
+code.
+
+Without `--builds`, the gate runs as built: from the repository root that
+is `repo`, but on AArch64 without the pin, which `--builds repo` adds.
 
 Floors are per machine and per build, in the ignored `.perf_hw` at the
 repository root:
@@ -129,7 +138,6 @@ taskset -c 0 cargo run --release --example lz4rip_bench -- --structured
 taskset -c 0 cargo run --release --example lz4rip_bench -- --structured-dict
 taskset -c 0 cargo run --release --example lz4rip_bench -- --sweep
 taskset -c 0 cargo run --release --example lz4rip_bench -- --small
-taskset -c 0 cargo run --release --example lz4rip_bench -- --ratio
 cargo run --manifest-path bench/Cargo.toml --bin lz4rip_charts -- all
 ```
 
@@ -145,12 +153,16 @@ decodes its own output. `--small` rows hold pass totals.
 `small_encode.svg` and `small_decode.svg`. Every implementation decodes C
 lz4's blocks (thick lines) and its own output (thin lines).
 
-`--ratio` benchmarks the ratio profile (`RatioCompressor`) against C lz4's
-HC level 2 (MID), both with reused state, on the `--sweep` slice sizes
-(cache `ratio/sweep/`). Each codec decodes its own output. Its chart is
-`ratio_sweep.svg`, which draws lz4rip's default mode in faint gray as a
-reference, from the `--sweep` cache. `lz4rip_charts ratio` draws only that
-chart.
+lz4rip's three profiles are separate codecs: `lz4rip` (`Fast`),
+`lz4rip standard` and `lz4rip ratio`. The whole-file run (no flag) also
+benchmarks C lz4's HC level 2 (MID), the `Ratio` profile's peer, for
+`tradeoff.svg` (compression speed against ratio); `summary.svg` draws the
+three profiles next to each other, and C lz4's default next to its HC level 2.
+Line charts draw lz4rip's lines last, so no other codec covers them. `--sweep` runs every profile with and
+without the 2 KiB dictionary, C lz4 with and without it, its HC level 2,
+and lz4_flex, for `sweep.svg` (no dictionary) and `sweep_dict2k.svg`.
+`--structured`, `--structured-dict` and `--small` (`small_encode.svg`) run
+the profiles too. `lz4rip_charts tradeoff` or `sweep-dict2k` draw one chart.
 
 Rerun only lz4rip (other impls served from cache), then regenerate charts:
 ```sh

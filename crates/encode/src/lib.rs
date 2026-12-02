@@ -30,7 +30,7 @@ pub use compress::{
 };
 #[cfg(feature = "alloc")]
 pub use compress::{
-    compress, compress_append, compress_ratio, compress_ratio_append, compress_ratio_into,
+    Profile, compress, compress_append, compress_ratio, compress_ratio_append, compress_ratio_into,
 };
 #[cfg(feature = "alloc")]
 pub use compressor::{
@@ -43,12 +43,12 @@ pub use lz4rip_core::CompressError;
 // Cross-crate plumbing for the lz4rip facade (frame module + tests).
 // Public for workspace access but not part of the stable API.
 #[doc(hidden)]
-pub use compress::RatioTable;
-#[cfg(feature = "alloc")]
-#[doc(hidden)]
-pub use compress::compress_ratio_into_sink_with_dict;
+pub use compress::{RatioTable, StandardTable};
 #[doc(hidden)]
 pub use compress::{compress_into_sink_with_dict, seed_table_with_input, write_integer};
+#[cfg(feature = "alloc")]
+#[doc(hidden)]
+pub use compress::{compress_ratio_into_sink_with_dict, compress_standard_into_sink_with_dict};
 #[doc(hidden)]
 pub use hashtable::HashTableU32;
 
@@ -98,6 +98,32 @@ pub fn compress_ratio_into_sink_with_table<
     input_stream_offset: usize,
 ) -> Result<usize, lz4rip_core::CompressError> {
     compress::compress_ratio_into_sink_with_table_inner::<USE_DICT, HAS_OFFSET, _>(
+        input,
+        input_pos,
+        output,
+        table,
+        ext_dict,
+        input_stream_offset,
+    )
+}
+
+/// [`compress_into_sink_with_table`] with the standard profile and a
+/// [`StandardTable`].
+#[cfg(feature = "alloc")]
+#[doc(hidden)]
+pub fn compress_standard_into_sink_with_table<
+    const USE_DICT: bool,
+    const HAS_OFFSET: bool,
+    S: lz4rip_core::Sink,
+>(
+    input: &[u8],
+    input_pos: usize,
+    output: &mut S,
+    table: &mut StandardTable,
+    ext_dict: &[u8],
+    input_stream_offset: usize,
+) -> Result<usize, lz4rip_core::CompressError> {
+    compress::compress_standard_into_sink_with_table_inner::<USE_DICT, HAS_OFFSET, _>(
         input,
         input_pos,
         output,

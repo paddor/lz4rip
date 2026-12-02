@@ -163,20 +163,89 @@ const fn assert_valid_entries(n: usize) {
     );
 }
 
+/// `N` entries starting on a cache line.
+#[cfg(feature = "alloc")]
+#[derive(Clone, Copy, Debug)]
+#[repr(C, align(64))]
+struct Lines<T, const N: usize>([T; N]);
+
+/// A table's entries on the heap, starting on a cache line.
+///
+/// `malloc` aligns to 16 bytes. Zeroing an 8 KB table 16 bytes past a
+/// 32-byte boundary filled the store buffer twice as often, and a one-shot
+/// compression of 256 B took 12% longer than with the table on a boundary.
+/// Which one a call got depended on what else the program had allocated.
+#[cfg(feature = "alloc")]
+#[derive(Debug)]
+pub(crate) struct Heap<T, const N: usize>(Box<[Lines<T, N>; 1]>);
+
+#[cfg(feature = "alloc")]
+impl<T, const N: usize> core::ops::Deref for Heap<T, N> {
+    type Target = [T; N];
+
+    #[inline(always)]
+    fn deref(&self) -> &[T; N] {
+        &self.0[0].0
+    }
+}
+
+#[cfg(feature = "alloc")]
+impl<T, const N: usize> core::ops::DerefMut for Heap<T, N> {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut [T; N] {
+        &mut self.0[0].0
+    }
+}
+
 /// A zeroed table on the heap, zeroed by writing. `calloc` leaves memory
 /// fresh from the OS to its zero pages, and as the compressor reads each
 /// entry before writing it, every page then faults twice: once to map the
 /// shared zero page and once to copy it.
 #[cfg(feature = "alloc")]
 #[inline]
-fn zeroed_table<T: Copy + Default, const N: usize>() -> Box<[T; N]> {
-    let mut table = alloc::vec::Vec::with_capacity(N);
+fn zeroed_table<T: Copy + Default, const N: usize>() -> Heap<T, N> {
+    let mut table = alloc::vec::Vec::with_capacity(1);
     // Without it, LLVM folds the allocation and the fill into `calloc`.
     core::hint::black_box(&mut table);
-    table.resize(N, T::default());
+    table.push(Lines([T::default(); N]));
     match table.into_boxed_slice().try_into() {
-        Ok(table) => table,
-        Err(_) => unreachable!("the table holds N entries"),
+        Ok(table) => Heap(table),
+        Err(_) => unreachable!("the table holds one entry array"),
+    }
+}
+
+/// A hash table of `N` `u16` entries held inline, for one-shot calls below
+/// 64 KiB. On the stack it needs no allocation and starts on a cache line;
+/// otherwise as [`HashTableU32U16`].
+#[repr(align(64))]
+pub(crate) struct InlineTableU32U16<const N: usize = DEFAULT_DICT_ENTRIES, const H4: bool = false> {
+    dict: [u16; N],
+}
+
+impl<const N: usize, const H4: bool> InlineTableU32U16<N, H4> {
+    #[inline]
+    pub(crate) fn new() -> Self {
+        const { assert_valid_entries(N) };
+        Self { dict: [0u16; N] }
+    }
+}
+
+impl<const N: usize, const H4: bool> HashTable for InlineTableU32U16<N, H4> {
+    #[inline]
+    fn get_at(&self, idx: usize) -> usize {
+        self.dict[idx] as usize
+    }
+    #[inline]
+    fn put_at(&mut self, idx: usize, val: usize) {
+        self.dict[idx] = val as u16;
+    }
+    #[inline]
+    fn clear(&mut self) {
+        self.dict.fill(0);
+    }
+    #[inline]
+    fn hash(bytes: u64) -> usize {
+        <HashTableU32U16<N, H4> as HashTable>::hash(bytes)
     }
 }
 
@@ -189,7 +258,7 @@ fn zeroed_table<T: Copy + Default, const N: usize>() -> Box<[T; N]> {
 #[repr(align(64))]
 pub(crate) struct HashTableU32U16<const N: usize = DEFAULT_DICT_ENTRIES, const H4: bool = false> {
     #[cfg(feature = "alloc")]
-    dict: Box<[u16; N]>,
+    dict: Heap<u16, N>,
     #[cfg(not(feature = "alloc"))]
     dict: [u16; N],
 }
@@ -250,7 +319,7 @@ impl<const N: usize, const H4: bool> HashTable for HashTableU32U16<N, H4> {
 #[derive(Debug)]
 pub struct HashTableU32<const N: usize = DEFAULT_NODICT_ENTRIES> {
     #[cfg(feature = "alloc")]
-    dict: Box<[u32; N]>,
+    dict: Heap<u32, N>,
     #[cfg(not(feature = "alloc"))]
     dict: [u32; N],
 }

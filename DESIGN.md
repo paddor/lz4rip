@@ -8,10 +8,13 @@ behind each change.
 
 After a failed match, the compressor skips ahead with a growing step: one more
 byte every `1 << INCREASE_STEPSIZE_BITSHIFT` misses. C lz4 uses 6 (after 64
-misses), lz4rip uses 3 (after 8). On Silesia this compresses incompressible
-data 3.4x as fast and text 11% faster, for about 8 pp worse ratio on text.
-Compress plus transfer breaks even with C lz4's setting at 50 MB/s and takes
-8% less time at 1 GB/s. For slower links, use the [ratio profile](#ratio-profile).
+misses), lz4_flex 5, lz4rip 3 (after 8), and the standard profile 5 below
+64 KiB and 4 from 64 KiB. On Silesia the default's 3 compresses
+incompressible data 3.4x as fast and text 11% faster than C lz4's 6, for
+about 8 pp worse ratio on text. Compress plus transfer breaks even with C
+lz4's setting at 50 MB/s and takes 8% less time at 1 GB/s. For data that
+is stored or slower links, use the [standard](#standard-profile) or
+[ratio](#ratio-profile) profile.
 
 ## Hash tables
 
@@ -42,6 +45,14 @@ Tables are reused across calls instead of cleared where that is faster:
 With `alloc`, tables are zeroed by writing, not by `calloc`. Fresh `calloc`
 pages map the shared zero page, and the compressor reads each entry before it
 writes it, so each page faults twice. That cost 10% on 64 KiB frames.
+
+One-shot calls below 64 KiB keep their table on the stack, as C lz4 does by
+default, and heap tables start on a cache line. `malloc` aligns to 16 bytes:
+zeroing an 8 KB table 16 bytes past a 32-byte boundary filled the store
+buffer twice as often, and a one-shot compression of 256 B took 12% longer.
+Which offset a call got depended on what the program had allocated before.
+Without the allocation, one-shot calls are about 50% faster at 64 B and
+25-35% at 256 B.
 
 ## 5-byte hash
 
@@ -140,6 +151,54 @@ it still compresses 2.3x as fast as C lz4.
 Dicts over 64 KB are trimmed to their last 64 KB. Dicts under 4 bytes are
 ignored. Dict and no-dict compressors are separate types, so a no-dict one
 carries one table.
+
+## Profiles
+
+`Profile` picks the search: `Fast` (the default), `Standard` or `Ratio`. The
+one-shot calls (`Profile::compress*`), `Compressor::with_profile`,
+`DictCompressor::with_profile` and `FrameEncoder::profile` take it. The
+owning compressors hold one state per profile and branch on it once per
+call. `with_profile` exists only on the default-size aliases, and
+`CompressorRef(N)`, `DictCompressorRef(N)` and the `N` of
+`CompressorN`/`DictCompressorN` stay `Fast`: they are the no-alloc and
+small-table paths. The older `compress_ratio*`, `RatioCompressor`,
+`RatioDictCompressor` and `ratio_profile` are the same as `Profile::Ratio`.
+
+## Standard profile
+
+`Standard` runs `compress_core` with lz4_flex's settings below 64 KiB of
+input: the 4K-entry `u16` table with a 4-byte hash, skip shift 5. From
+64 KiB and for frame blocks it keeps lz4_flex's 4K-entry `u32` table (16 KB)
+and 5-byte hash, with skip shift 4. Its `Compressor` makes each table on the
+first input that needs it, and reuses the small one across calls up to
+256 B. Its `DictCompressor` uses the default's dictionary tables with the
+4-byte hash and the same two skip shifts.
+
+Below 64 KiB its output is lz4_flex's, except sometimes at the end of an
+input: lz4rip stops searching when the next position passes the limit, as C
+lz4 does, lz4_flex one probe later (142 bytes over 19,438 small files). From
+64 KiB, on the Silesia files, it writes 0.7% more than lz4_flex and
+compresses 17% faster, 3.8x on x-ray. Against `Fast` it writes 5-7% less and
+compresses 12-40% more slowly, half as fast on x-ray. `Fast` stays the
+default: it wins compress plus transfer above 20-55 MB/s for messages and
+140-170 MB/s for larger inputs.
+
+Tried and dropped:
+
+- Skip shift 5 from 64 KiB too. It writes lz4_flex's bytes there, but
+  compresses media only 16% faster than lz4_flex instead of 28%, and x-ray
+  1.25x instead of 3.6x.
+- Skip shift 4 and the 5-byte hash below 64 KiB: 1.4-2.8% larger than
+  lz4_flex on 256 B-16 KiB slices, 5% on short-word text.
+- Shift 5 that switches to the default's step growth after 64-512 misses.
+  x-ray compressed up to 9x as fast as with lz4_flex, but the extra step
+  arithmetic on every probe cost compressible data 5-11 points of speed.
+- Keeping the skip step after a match shorter than 8 bytes instead of
+  resetting it. On media, 45% of matches are 5-7 bytes long and each reset
+  costs 32 single-step probes at shift 5, but it made media only 20% faster
+  than lz4_flex instead of 15%.
+- An 8K-entry table (32 KB) with skip shift 4: 1% smaller than lz4_flex, but
+  no faster on VM images.
 
 ## Ratio profile
 

@@ -2,13 +2,15 @@
 
 use core::fmt;
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use crate::compress::{
-    CompressorRefN, DEFAULT_DICT_ENTRIES, DEFAULT_NODICT_ENTRIES, HashTableU32U16, RatioDictTables,
-    RatioSmallTable, RatioTable, VecSink, compress_dict_tables, compress_ratio_dict_tables,
-    compress_ratio_into_sink_with_dict, compress_ratio_tables, compress_ratio_with_dict_out,
-    finish_vec, get_maximum_output_size, init_dict,
+    CompressorRefN, DEFAULT_DICT_ENTRIES, DEFAULT_NODICT_ENTRIES, HashTableU32U16,
+    INCREASE_STEPSIZE_BITSHIFT, Out, Profile, RatioDictTables, RatioSmallTable, RatioTable,
+    STANDARD_SKIP, STANDARD_SMALL_SKIP, StandardTables, VecSink, compress_dict_tables_as,
+    compress_ratio_dict_tables, compress_ratio_tables, compress_ratio_with_dict_out, finish_vec,
+    get_maximum_output_size, init_dict,
 };
 use lz4rip_core::CompressError;
 use lz4rip_core::SliceSink;
@@ -16,9 +18,11 @@ use lz4rip_core::{MINMATCH, WINDOW_SIZE};
 
 /// A reusable no-dict block compressor (owning) with `N` hash-table entries.
 ///
-/// [`Compressor`] is the standard-sized alias (8 KB table). Use this generic
+/// [`Compressor`] is the default-sized alias (8 KB table). Use this generic
 /// form to pick a smaller table, e.g. `CompressorN::<512>::new()` for a 2 KB
-/// table. `N` must be a power of two (checked at compile time).
+/// table. `N` must be a power of two (checked at compile time). `N` sizes
+/// the [`Fast`](Profile::Fast) profile's table; for another profile, use
+/// [`Compressor::with_profile`].
 ///
 /// This is the ergonomic owning API for use with `alloc`. For a no-alloc
 /// variant, see [`CompressorRef`](crate::CompressorRef). For a dictionary-seeded
@@ -36,26 +40,90 @@ use lz4rip_core::{MINMATCH, WINDOW_SIZE};
 /// let mut output = vec![0u8; get_maximum_output_size(input.len())];
 /// let compressed_len = comp.compress_into(input, &mut output).unwrap();
 /// ```
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct CompressorN<const N: usize = DEFAULT_NODICT_ENTRIES> {
-    inner: CompressorRefN<N>,
+    state: PlainState<N>,
 }
 
-/// A reusable no-dict block compressor (owning) with the standard 8 KB table.
-pub type Compressor = CompressorN<DEFAULT_NODICT_ENTRIES>;
+/// A [`CompressorN`]'s tables, per profile. The other profiles' tables are
+/// boxed, so the enum keeps its tag in a value the fast state's
+/// `compressible` flag cannot take, and the fast state sits where
+/// `CompressorRef` sat before profiles existed: 8 bytes further in, after a
+/// separate tag, the fast wrapper compiled 3 bytes longer, and on a CPU with
+/// the JCC erratum a kept `Compressor` lost 4% on 64 B inputs.
+#[derive(Debug)]
+enum PlainState<const N: usize> {
+    Fast(CompressorRefN<N>),
+    Other(Box<OtherPlainState>),
+}
 
-impl<const N: usize> CompressorN<N> {
-    /// Create a new compressor without a dictionary.
-    #[must_use]
-    pub fn new() -> Self {
-        CompressorN {
-            inner: CompressorRefN::<N>::new(),
+/// The standard and ratio profiles' tables.
+#[derive(Debug)]
+enum OtherPlainState {
+    Standard(StandardTables),
+    Ratio(RatioCompressor),
+}
+
+impl OtherPlainState {
+    fn heap_size(&self) -> usize {
+        size_of::<Self>()
+            + match self {
+                OtherPlainState::Standard(c) => c.heap_size(),
+                OtherPlainState::Ratio(c) => c.heap_size(),
+            }
+    }
+
+    /// The other profiles' arm of [`CompressorN::compress_into`], out of
+    /// line, so the fast profile falls through.
+    #[cold]
+    #[inline(never)]
+    fn compress_into(&mut self, input: &[u8], output: &mut [u8]) -> Result<usize, CompressError> {
+        match self {
+            OtherPlainState::Standard(c) => c.compress_into(input, output),
+            OtherPlainState::Ratio(c) => c.compress_into(input, output),
         }
     }
 
-    /// Bytes this compressor holds on the heap: its table (`4 * N`).
+    /// The other profiles' arm of [`CompressorN::compress_append`].
+    #[cold]
+    #[inline(never)]
+    fn compress_append(&mut self, input: &[u8], output: &mut Vec<u8>) -> usize {
+        match self {
+            OtherPlainState::Standard(c) => c.compress_append(input, output),
+            OtherPlainState::Ratio(c) => c.compress_append(input, output),
+        }
+    }
+}
+
+const _: () =
+    assert!(size_of::<PlainState<DEFAULT_NODICT_ENTRIES>>() == size_of::<CompressorRefN>());
+
+/// A reusable no-dict block compressor (owning) with the default 8 KB table.
+pub type Compressor = CompressorN<DEFAULT_NODICT_ENTRIES>;
+
+impl<const N: usize> Default for CompressorN<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<const N: usize> CompressorN<N> {
+    /// Create a new compressor without a dictionary, with the
+    /// [`Fast`](Profile::Fast) profile.
+    #[must_use]
+    pub fn new() -> Self {
+        CompressorN {
+            state: PlainState::Fast(CompressorRefN::<N>::new()),
+        }
+    }
+
+    /// Bytes this compressor holds on the heap: its tables, and for the
+    /// standard and ratio profiles a box of a few dozen bytes around them.
     pub fn heap_size(&self) -> usize {
-        self.inner.heap_size()
+        match &self.state {
+            PlainState::Fast(c) => c.heap_size(),
+            PlainState::Other(o) => o.heap_size(),
+        }
     }
 
     /// Compress `input` into `output`, returning the number of compressed bytes.
@@ -66,34 +134,70 @@ impl<const N: usize> CompressorN<N> {
         input: &[u8],
         output: &mut [u8],
     ) -> Result<usize, CompressError> {
-        self.inner.compress_into(input, output)
+        // The fast profile runs `CompressorRef::compress_into` as before
+        // profiles existed, and falls through: the other profiles' arm is
+        // out of line. One generic path for all three took 3.5% more
+        // instructions on 64 B inputs.
+        match &mut self.state {
+            PlainState::Fast(c) => c.compress_into(input, output),
+            PlainState::Other(o) => o.compress_into(input, output),
+        }
     }
 
     /// Compress `input` and append it to `output`, returning the number of
     /// bytes appended. See [`compress_append`](crate::compress_append) for
     /// how `output` grows.
     pub fn compress_append(&mut self, input: &[u8], output: &mut Vec<u8>) -> usize {
-        self.inner.compress_append(input, output)
+        match &mut self.state {
+            PlainState::Fast(c) => c.compress_append(input, output),
+            PlainState::Other(o) => o.compress_append(input, output),
+        }
     }
 
     /// Compress `input` into a new `Vec<u8>`.
     pub fn compress(&mut self, input: &[u8]) -> Vec<u8> {
-        self.inner.compress(input)
+        let max = get_maximum_output_size(input.len());
+        let mut out = alloc::vec![0u8; max];
+        let n = self.compress_into(input, &mut out).unwrap();
+        finish_vec(out, max, n)
+    }
+}
+
+impl Compressor {
+    /// Create a new compressor without a dictionary, with `profile`.
+    ///
+    /// ```
+    /// use lz4rip_encode::{Compressor, Profile};
+    ///
+    /// let mut comp = Compressor::with_profile(Profile::Standard);
+    /// let compressed = comp.compress(b"hello world, hello world, hello!");
+    /// ```
+    #[must_use]
+    pub fn with_profile(profile: Profile) -> Self {
+        let state = match profile {
+            Profile::Fast => PlainState::Fast(CompressorRefN::new()),
+            Profile::Standard => {
+                PlainState::Other(Box::new(OtherPlainState::Standard(StandardTables::new())))
+            }
+            Profile::Ratio => {
+                PlainState::Other(Box::new(OtherPlainState::Ratio(RatioCompressor::new())))
+            }
+        };
+        Compressor { state }
     }
 }
 
 /// A reusable dict block compressor (owning) with `N` entries per table.
 ///
-/// [`DictCompressor`] is the standard-sized alias (two 8 KB tables). Use this
+/// [`DictCompressor`] is the default-sized alias (two 8 KB tables). Use this
 /// generic form to pick smaller tables, e.g. `DictCompressorN::<1024>::new(dict)`
 /// for two 2 KB tables. `N` must be a power of two (checked at compile time).
+/// `N` sizes the [`Fast`](Profile::Fast) profile's tables; for another
+/// profile, use [`DictCompressor::with_profile`].
 ///
 /// This is the ergonomic owning dict API for use with `alloc`. For a no-alloc
 /// variant that borrows the dictionary, see
 /// [`DictCompressorRef`](crate::DictCompressorRef).
-///
-/// Unlike the previous self-referential design, this owns its hash tables and
-/// dictionary as sibling fields and needs no `unsafe`.
 ///
 /// # Example
 /// ```
@@ -107,14 +211,94 @@ impl<const N: usize> CompressorN<N> {
 /// ```
 pub struct DictCompressorN<const N: usize = DEFAULT_DICT_ENTRIES> {
     /// Trimmed dictionary bytes (empty when the dictionary was shorter than
-    /// [`MINMATCH`]).
+    /// [`MINMATCH`]), for every profile.
     dict: Vec<u8>,
-    table: HashTableU32U16<N>,
-    pristine: HashTableU32U16<N>,
+    state: DictState<N>,
+}
+
+/// A [`DictCompressorN`]'s tables, per profile. The other profiles' tables
+/// are boxed: their out-of-line arm then gets no pointer into the compressor.
+/// One that did kept fat LTO from treating a dictionary of constant length
+/// as constant in the fast arm, which cost it 50 instructions per 64 B input.
+/// The tag is a niche of the fast tables' pointers, which the fast arm loads
+/// anyway.
+enum DictState<const N: usize> {
+    Fast(DictTables<N, false>),
+    Other(Box<OtherDictState<N>>),
+}
+
+/// The standard and ratio profiles' tables. The standard profile's hash 4
+/// bytes, as lz4_flex's, and skip slower below 64 KiB.
+enum OtherDictState<const N: usize> {
+    Standard(DictTables<N, true>),
+    Ratio(RatioDictTables),
+}
+
+impl<const N: usize> DictState<N> {
+    fn heap_size(&self) -> usize {
+        match self {
+            DictState::Fast(t) => t.heap_size(),
+            DictState::Other(o) => size_of::<OtherDictState<N>>() + o.heap_size(),
+        }
+    }
+}
+
+impl<const N: usize> OtherDictState<N> {
+    fn heap_size(&self) -> usize {
+        match self {
+            OtherDictState::Standard(t) => t.heap_size(),
+            OtherDictState::Ratio(t) => t.heap_size(),
+        }
+    }
+
+    /// The other profiles' arm of [`DictCompressorN::compress_into`], out of
+    /// line, so the fast profile falls through.
+    #[cold]
+    #[inline(never)]
+    fn compress_into(
+        &mut self,
+        dict: &[u8],
+        input: &[u8],
+        output: &mut [u8],
+    ) -> Result<usize, CompressError> {
+        match self {
+            OtherDictState::Standard(t) => {
+                t.compress_into_skip::<STANDARD_SMALL_SKIP, STANDARD_SKIP>(dict, input, output)
+            }
+            OtherDictState::Ratio(t) => {
+                ratio_dict_out(t, dict, input, &mut SliceSink::new(output, 0))
+            }
+        }
+    }
+
+    /// The other profiles' arm of [`DictCompressorN::compress_append`].
+    #[cold]
+    #[inline(never)]
+    fn compress_append(&mut self, dict: &[u8], input: &[u8], output: &mut Vec<u8>) -> usize {
+        match self {
+            OtherDictState::Standard(t) => {
+                t.compress_append_skip::<STANDARD_SMALL_SKIP, STANDARD_SKIP>(dict, input, output)
+            }
+            OtherDictState::Ratio(t) => {
+                ratio_dict_out(t, dict, input, &mut VecSink::new(output, input)).unwrap()
+            }
+        }
+    }
+}
+
+/// The dictionary hashed once into `pristine`, and the main table.
+struct DictTables<const N: usize, const H4: bool> {
+    table: HashTableU32U16<N, H4>,
+    pristine: HashTableU32U16<N, H4>,
     main_base: usize,
 }
 
-/// A reusable dict block compressor (owning) with the standard 8 KB tables.
+const _: () = assert!(
+    size_of::<DictState<DEFAULT_DICT_ENTRIES>>()
+        == size_of::<DictTables<DEFAULT_DICT_ENTRIES, false>>()
+);
+
+/// A reusable dict block compressor (owning) with the default 8 KB tables.
 pub type DictCompressor = DictCompressorN<DEFAULT_DICT_ENTRIES>;
 
 impl<const N: usize> fmt::Debug for DictCompressorN<N> {
@@ -125,8 +309,87 @@ impl<const N: usize> fmt::Debug for DictCompressorN<N> {
     }
 }
 
+impl<const N: usize, const H4: bool> DictTables<N, H4> {
+    fn heap_size(&self) -> usize {
+        self.table.heap_size() + self.pristine.heap_size()
+    }
+
+    /// Tables for `dict`, already trimmed.
+    fn new(dict: &[u8]) -> Self {
+        let mut pristine = HashTableU32U16::<N, H4>::new();
+        let mut dict_ref = dict;
+        init_dict(&mut pristine, &mut dict_ref);
+        DictTables {
+            table: HashTableU32U16::<N, H4>::new(),
+            pristine,
+            main_base: 1,
+        }
+    }
+
+    #[inline]
+    fn compress_into_skip<const SMALL_SKIP: usize, const LARGE_SKIP: usize>(
+        &mut self,
+        dict: &[u8],
+        input: &[u8],
+        output: &mut [u8],
+    ) -> Result<usize, CompressError> {
+        compress_dict_tables_as::<N, H4, SMALL_SKIP, LARGE_SKIP, _>(
+            &mut self.table,
+            &mut self.pristine,
+            &mut self.main_base,
+            dict,
+            input,
+            &mut SliceSink::new(output, 0),
+        )
+    }
+
+    #[inline]
+    fn compress_append_skip<const SMALL_SKIP: usize, const LARGE_SKIP: usize>(
+        &mut self,
+        dict: &[u8],
+        input: &[u8],
+        output: &mut Vec<u8>,
+    ) -> usize {
+        compress_dict_tables_as::<N, H4, SMALL_SKIP, LARGE_SKIP, _>(
+            &mut self.table,
+            &mut self.pristine,
+            &mut self.main_base,
+            dict,
+            input,
+            &mut VecSink::new(output, input),
+        )
+        .unwrap()
+    }
+}
+
+/// `dict` trimmed to the last [`WINDOW_SIZE`] bytes, or empty when shorter
+/// than [`MINMATCH`].
+fn trim_dict(dict: &[u8]) -> &[u8] {
+    if dict.len() < MINMATCH {
+        b"".as_slice()
+    } else if dict.len() > WINDOW_SIZE {
+        &dict[dict.len() - WINDOW_SIZE..]
+    } else {
+        dict
+    }
+}
+
+/// The ratio profile with `dict`, already trimmed, and `tables`.
+fn ratio_dict_out<S: Out>(
+    tables: &mut RatioDictTables,
+    dict: &[u8],
+    input: &[u8],
+    output: &mut S,
+) -> Result<usize, CompressError> {
+    if dict.is_empty() {
+        return compress_ratio_with_dict_out::<false, S>(input, output, b"");
+    }
+    compress_ratio_dict_tables(tables, dict, input, output)
+}
+
 impl<const N: usize> DictCompressorN<N> {
-    /// Create a new compressor seeded with an external dictionary.
+    /// Create a new compressor seeded with an external dictionary, with the
+    /// [`Fast`](Profile::Fast) profile.
     ///
     /// The dictionary is cloned into owned storage. If `dict` is longer than the
     /// LZ4 window it is trimmed to the last [`WINDOW_SIZE`] bytes. A dictionary
@@ -134,28 +397,17 @@ impl<const N: usize> DictCompressorN<N> {
     /// that case.
     #[must_use]
     pub fn new(dict: &[u8]) -> Self {
-        let trimmed = if dict.len() < MINMATCH {
-            b"".as_slice()
-        } else if dict.len() > WINDOW_SIZE {
-            &dict[dict.len() - WINDOW_SIZE..]
-        } else {
-            dict
-        };
-        let mut pristine = HashTableU32U16::<N>::new();
-        let mut dict_ref = trimmed;
-        init_dict(&mut pristine, &mut dict_ref);
+        let dict = trim_dict(dict);
         DictCompressorN {
-            dict: trimmed.to_vec(),
-            table: HashTableU32U16::<N>::new(),
-            pristine,
-            main_base: 1,
+            state: DictState::Fast(DictTables::new(dict)),
+            dict: dict.to_vec(),
         }
     }
 
-    /// Bytes this compressor holds on the heap: its two tables (`2 * N`
-    /// each) and its copy of the dictionary.
+    /// Bytes this compressor holds on the heap: its tables and its copy of
+    /// the dictionary.
     pub fn heap_size(&self) -> usize {
-        self.table.heap_size() + self.pristine.heap_size() + self.dict.capacity()
+        self.dict.capacity() + self.state.heap_size()
     }
 
     /// Compress `input` into `output`, returning the number of compressed bytes.
@@ -166,42 +418,28 @@ impl<const N: usize> DictCompressorN<N> {
         input: &[u8],
         output: &mut [u8],
     ) -> Result<usize, CompressError> {
-        // Split the borrow so the dict and tables can be passed separately.
-        let DictCompressorN {
-            dict,
-            table,
-            pristine,
-            main_base,
-        } = self;
-        compress_dict_tables(
-            table,
-            pristine,
-            main_base,
-            dict,
-            input,
-            &mut SliceSink::new(output, 0),
-        )
+        let DictCompressorN { dict, state } = self;
+        match state {
+            DictState::Fast(t) => t
+                .compress_into_skip::<INCREASE_STEPSIZE_BITSHIFT, INCREASE_STEPSIZE_BITSHIFT>(
+                    dict, input, output,
+                ),
+            DictState::Other(o) => o.compress_into(dict, input, output),
+        }
     }
 
     /// Compress `input` and append it to `output`, returning the number of
     /// bytes appended. See [`compress_append`](crate::compress_append) for
     /// how `output` grows.
     pub fn compress_append(&mut self, input: &[u8], output: &mut Vec<u8>) -> usize {
-        let DictCompressorN {
-            dict,
-            table,
-            pristine,
-            main_base,
-        } = self;
-        compress_dict_tables(
-            table,
-            pristine,
-            main_base,
-            dict,
-            input,
-            &mut VecSink::new(output, input),
-        )
-        .unwrap()
+        let DictCompressorN { dict, state } = self;
+        match state {
+            DictState::Fast(t) => t
+                .compress_append_skip::<INCREASE_STEPSIZE_BITSHIFT, INCREASE_STEPSIZE_BITSHIFT>(
+                    dict, input, output,
+                ),
+            DictState::Other(o) => o.compress_append(dict, input, output),
+        }
     }
 
     /// Compress `input` into a new `Vec<u8>`.
@@ -210,6 +448,35 @@ impl<const N: usize> DictCompressorN<N> {
         let mut out = alloc::vec![0u8; max];
         let n = self.compress_into(input, &mut out).unwrap();
         finish_vec(out, max, n)
+    }
+}
+
+impl DictCompressor {
+    /// Create a new compressor seeded with an external dictionary, with
+    /// `profile`. See [`new`](Self::new) for how `dict` is used.
+    ///
+    /// ```
+    /// use lz4rip_encode::{DictCompressor, Profile};
+    ///
+    /// let mut comp = DictCompressor::with_profile(b"the quick brown fox", Profile::Standard);
+    /// let compressed = comp.compress(b"the quick brown fox jumps");
+    /// ```
+    #[must_use]
+    pub fn with_profile(dict: &[u8], profile: Profile) -> Self {
+        let dict = trim_dict(dict);
+        let state = match profile {
+            Profile::Fast => DictState::Fast(DictTables::new(dict)),
+            Profile::Standard => {
+                DictState::Other(Box::new(OtherDictState::Standard(DictTables::new(dict))))
+            }
+            Profile::Ratio => {
+                DictState::Other(Box::new(OtherDictState::Ratio(RatioDictTables::default())))
+            }
+        };
+        DictCompressor {
+            dict: dict.to_vec(),
+            state,
+        }
     }
 }
 
@@ -275,27 +542,29 @@ impl RatioCompressor {
         input: &[u8],
         output: &mut [u8],
     ) -> Result<usize, CompressError> {
-        compress_ratio_tables(
-            &mut self.small,
-            &mut self.small_offset,
-            &mut self.large,
-            input,
-            &mut SliceSink::new(output, 0),
-        )
+        self.compress_out(input, &mut SliceSink::new(output, 0))
     }
 
     /// Compress `input` and append it to `output`, returning the number of
     /// bytes appended. See [`compress_append`](crate::compress_append) for
     /// how `output` grows.
     pub fn compress_append(&mut self, input: &[u8], output: &mut Vec<u8>) -> usize {
+        self.compress_out(input, &mut VecSink::new(output, input))
+            .unwrap()
+    }
+
+    pub(crate) fn compress_out<S: Out>(
+        &mut self,
+        input: &[u8],
+        output: &mut S,
+    ) -> Result<usize, CompressError> {
         compress_ratio_tables(
             &mut self.small,
             &mut self.small_offset,
             &mut self.large,
             input,
-            &mut VecSink::new(output, input),
+            output,
         )
-        .unwrap()
     }
 
     /// Compress `input` into a new `Vec<u8>`.
@@ -349,15 +618,8 @@ impl RatioDictCompressor {
     /// the first inputs that need them.
     #[must_use]
     pub fn new(dict: &[u8]) -> Self {
-        let trimmed = if dict.len() < MINMATCH {
-            b"".as_slice()
-        } else if dict.len() > WINDOW_SIZE {
-            &dict[dict.len() - WINDOW_SIZE..]
-        } else {
-            dict
-        };
         RatioDictCompressor {
-            dict: trimmed.to_vec(),
+            dict: trim_dict(dict).to_vec(),
             tables: RatioDictTables::default(),
         }
     }
@@ -370,30 +632,23 @@ impl RatioDictCompressor {
         input: &[u8],
         output: &mut [u8],
     ) -> Result<usize, CompressError> {
-        if self.dict.is_empty() {
-            return compress_ratio_into_sink_with_dict::<false>(
-                input,
-                &mut SliceSink::new(output, 0),
-                b"",
-            );
-        }
-        compress_ratio_dict_tables(
-            &mut self.tables,
-            &self.dict,
-            input,
-            &mut SliceSink::new(output, 0),
-        )
+        self.compress_out(input, &mut SliceSink::new(output, 0))
     }
 
     /// Compress `input` and append it to `output`, returning the number of
     /// bytes appended. See [`compress_append`](crate::compress_append) for
     /// how `output` grows.
     pub fn compress_append(&mut self, input: &[u8], output: &mut Vec<u8>) -> usize {
-        let sink = &mut VecSink::new(output, input);
-        if self.dict.is_empty() {
-            return compress_ratio_with_dict_out::<false, _>(input, sink, b"").unwrap();
-        }
-        compress_ratio_dict_tables(&mut self.tables, &self.dict, input, sink).unwrap()
+        self.compress_out(input, &mut VecSink::new(output, input))
+            .unwrap()
+    }
+
+    pub(crate) fn compress_out<S: Out>(
+        &mut self,
+        input: &[u8],
+        output: &mut S,
+    ) -> Result<usize, CompressError> {
+        ratio_dict_out(&mut self.tables, &self.dict, input, output)
     }
 
     /// Compress `input` into a new `Vec<u8>`.

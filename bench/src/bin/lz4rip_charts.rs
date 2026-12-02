@@ -15,6 +15,13 @@ const TEXT: RGBColor = RGBColor(0xe6, 0xed, 0xf3);
 const MUTED: RGBColor = RGBColor(0x7d, 0x85, 0x90);
 const FAINT: RGBColor = RGBColor(0x48, 0x4f, 0x58);
 const UNSAFE: &str = "#F85149";
+/// lz4rip's profiles: one red each, lighter for Standard, darker for Ratio.
+const LZ4RIP: u32 = 0xf87171;
+const LZ4RIP_DIM: u32 = 0xc45050;
+const LZ4RIP_STANDARD: u32 = 0xfdb4b4;
+const LZ4RIP_STANDARD_DIM: u32 = 0xc98585;
+const LZ4RIP_RATIO: u32 = 0xdc2626;
+const LZ4RIP_RATIO_DIM: u32 = 0x991b1b;
 
 const FONT_BUMP: u32 = 1;
 const HEADER_SUBTITLE_OFFSET: i32 = 18;
@@ -30,88 +37,95 @@ const COMPRESSIBLE: &[&str] = &[
 ];
 const INCOMPRESSIBLE: &[&str] = &["mr", "sao", "x-ray"];
 
-const MAIN_CODEC_ORDER: &[&str] = &["C lz4", "lz4rip", "lz4_flex unsafe", "lz4_flex"];
-const DICT_CODEC_ORDER: &[&str] = &["C lz4 (dict 2K)", "lz4rip (dict 2K)"];
-const SWEEP_CODEC_ORDER: &[&str] = &[
+/// Summary bars: lz4rip's three profiles side by side, and C lz4's default
+/// and HC level 2.
+const MAIN_CODEC_ORDER: &[&str] = &[
     "C lz4",
-    "C lz4 (dict)",
+    "C lz4 HC 2",
     "lz4rip",
-    "lz4rip (dict)",
+    "lz4rip standard",
+    "lz4rip ratio",
     "lz4_flex unsafe",
     "lz4_flex",
 ];
-const SWEEP_LEGEND_COLS: usize = 4;
-const RATIO_CODEC_ORDER: &[&str] = &["C lz4 HC 2", "lz4rip ratio"];
-
-/// A codec drawn in faint gray, as a reference point for the others. Its
-/// rows come from another chart's cache.
-struct Reference {
-    codec: &'static str,
-    label: &'static str,
-    cache: &'static str,
-}
-
-impl Reference {
-    fn style(&self) -> CodecStyle {
-        codec(self.codec, self.label, 0x6e7681, 0x3d444d)
-    }
-
-    /// `rows` plus the reference rows from its cache.
-    fn add_rows(&self, rows: &mut Vec<BenchRow>, dir: &Path) {
-        rows.retain(|r| r.codec != self.codec);
-        rows.extend(
-            load_cache_dir(&dir.join(self.cache))
-                .into_iter()
-                .filter(|r| r.codec == self.codec),
-        );
-    }
-}
-
-/// lz4rip's default mode on the ratio sweep, from the `--sweep` rows.
-const LZ4RIP_REFERENCE: Reference = Reference {
-    codec: "lz4rip",
-    label: "lz4rip default",
-    cache: "sweep",
-};
+/// Per-file pipeline bars: lz4rip's default profile only.
+const PIPELINE_CODEC_ORDER: &[&str] = &["C lz4", "lz4rip", "lz4_flex unsafe", "lz4_flex"];
+/// Speed against ratio: every codec and profile of the whole-file bench.
+const TRADEOFF_CODEC_ORDER: &[&str] = &[
+    "C lz4",
+    "C lz4 HC 2",
+    "lz4rip",
+    "lz4rip standard",
+    "lz4rip ratio",
+    "lz4_flex unsafe",
+    "lz4_flex",
+];
+/// One library's modes: grouped under a bracket on the summary, joined by a
+/// line on the speed against ratio chart.
+const FAMILIES: &[(&str, &[&str])] = &[
+    ("lz4rip", &["lz4rip", "lz4rip standard", "lz4rip ratio"]),
+    ("lz4 (C)", &["C lz4", "C lz4 HC 2"]),
+];
+const DICT_CODEC_ORDER: &[&str] = &["C lz4 (dict 2K)", "lz4rip (dict 2K)"];
+const SWEEP_CODEC_ORDER: &[&str] = &[
+    "C lz4",
+    "C lz4 HC 2",
+    "lz4rip",
+    "lz4rip standard",
+    "lz4rip ratio",
+    "lz4_flex unsafe",
+    "lz4_flex",
+];
+const SWEEP_DICT_CODEC_ORDER: &[&str] = &[
+    "C lz4 (dict)",
+    "lz4rip (dict)",
+    "lz4rip standard (dict)",
+    "lz4rip ratio (dict)",
+];
+const SWEEP_LEGEND_COLS: usize = 3;
 
 /// A slice sweep chart: compress, roundtrip and ratio over slice sizes.
 struct SweepChart {
     file: &'static str,
     title: &'static str,
     codecs: &'static [&'static str],
-    cache: &'static str,
-    bench: &'static str,
-    /// Dashed lines without a dictionary, solid lines with dots with one.
-    /// Otherwise every line is solid with dots.
-    dict_styles: bool,
-    /// Drawn as a faint dashed line under the others.
-    reference: Option<Reference>,
 }
 
 const MAIN_SWEEP: SweepChart = SweepChart {
     file: "sweep.svg",
-    title: "12-file Silesia Slice Sweep: LZ4 (log X, linear Y)",
+    title: "12-file Silesia Slice Sweep: LZ4 without a Dictionary (log X, linear Y)",
     codecs: SWEEP_CODEC_ORDER,
-    cache: "sweep",
-    bench: "cargo run --release --example lz4rip_bench -- --sweep",
-    dict_styles: true,
-    reference: None,
 };
 
-const RATIO_SWEEP: SweepChart = SweepChart {
-    file: "ratio_sweep.svg",
-    title: "12-file Silesia Slice Sweep: LZ4 Ratio Modes (log X, linear Y)",
-    codecs: RATIO_CODEC_ORDER,
-    cache: "ratio/sweep",
-    bench: "cargo run --release --example lz4rip_bench -- --ratio",
-    dict_styles: false,
-    reference: Some(LZ4RIP_REFERENCE),
+const DICT_SWEEP: SweepChart = SweepChart {
+    file: "sweep_dict2k.svg",
+    title: "12-file Silesia Slice Sweep: LZ4 with a 2 KiB Dictionary (log X, linear Y)",
+    codecs: SWEEP_DICT_CODEC_ORDER,
 };
-const STRUCTURED_CODEC_ORDER: &[&str] = &["C lz4", "lz4rip", "lz4_flex unsafe", "lz4_flex"];
-const STRUCTURED_DICT_CODEC_ORDER: &[&str] = &["C lz4 (dict 2K)", "lz4rip (dict 2K)"];
+const STRUCTURED_CODEC_ORDER: &[&str] = &[
+    "C lz4",
+    "lz4rip",
+    "lz4rip standard",
+    "lz4rip ratio",
+    "lz4_flex unsafe",
+    "lz4_flex",
+];
+const STRUCTURED_DICT_CODEC_ORDER: &[&str] = &[
+    "C lz4 (dict 2K)",
+    "lz4rip (dict 2K)",
+    "lz4rip standard (dict 2K)",
+    "lz4rip ratio (dict 2K)",
+];
 
 const SMALL_PREFIXES: &[&str] = &["dickens", "nci", "xml", "x-ray"];
-const SMALL_ENCODE_CODEC_ORDER: &[&str] = &["C lz4", "lz4rip", "lz4_flex unsafe", "lz4_flex"];
+const SMALL_ENCODE_CODEC_ORDER: &[&str] = &[
+    "C lz4",
+    "lz4rip",
+    "lz4rip standard",
+    "lz4rip ratio",
+    "lz4_flex unsafe",
+    "lz4_flex",
+];
 const SMALL_DECODE_CODEC_ORDER: &[&str] = &["C lz4", "lz4rip", "lz4_flex unsafe", "lz4_flex"];
 const SMALL_SIZES: &[usize] = &[
     512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576,
@@ -128,6 +142,17 @@ struct CodecStyle {
     label: &'static str,
     color: RGBColor,
     dim: RGBColor,
+    /// How the codec's line is drawn on line charts.
+    line: LineKind,
+}
+
+/// A line chart's line: lz4rip's profiles share one color and differ here.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineKind {
+    /// Solid, with a dot at every point.
+    Solid,
+    Dashed,
+    Dotted,
 }
 
 struct Config {
@@ -166,9 +191,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             std::fs::create_dir_all(&out_dir)?;
             draw_pipeline(&cfg, &out_dir)?;
             draw_summary(&cfg, &out_dir)?;
+            draw_tradeoff(&cfg, &out_dir)?;
             draw_dict2k(&cfg, &out_dir)?;
             draw_sweep(&cfg, &out_dir, &MAIN_SWEEP)?;
-            draw_sweep(&cfg, &out_dir, &RATIO_SWEEP)?;
+            draw_sweep(&cfg, &out_dir, &DICT_SWEEP)?;
             let structured_dir = out_dir.join("structured");
             std::fs::create_dir_all(&structured_dir)?;
             draw_structured(&cfg, &structured_dir, false)?;
@@ -192,9 +218,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             std::fs::create_dir_all(&out_dir)?;
             draw_summary(&cfg, &out_dir)?;
         }
-        ChartKind::Ratio => {
+        ChartKind::Tradeoff => {
             std::fs::create_dir_all(&out_dir)?;
-            draw_sweep(&cfg, &out_dir, &RATIO_SWEEP)?;
+            draw_tradeoff(&cfg, &out_dir)?;
+        }
+        ChartKind::SweepDict2k => {
+            std::fs::create_dir_all(&out_dir)?;
+            draw_sweep(&cfg, &out_dir, &DICT_SWEEP)?;
         }
         ChartKind::Dict2k => {
             std::fs::create_dir_all(&out_dir)?;
@@ -227,9 +257,10 @@ enum ChartKind {
     All,
     Pipeline,
     Summary,
+    Tradeoff,
     Dict2k,
     Sweep,
-    Ratio,
+    SweepDict2k,
     Structured,
     StructuredNoDict,
     StructuredDict2k,
@@ -265,7 +296,7 @@ impl Args {
 
 fn print_help() {
     println!(
-        "Usage: lz4rip_charts [all|summary|pipeline|dict2k|sweep|ratio|structured|structured-no-dict|structured-dict2k|small-encode|small-decode] [OUT_DIR]"
+        "Usage: lz4rip_charts [all|summary|tradeoff|pipeline|dict2k|sweep|sweep-dict2k|structured|structured-no-dict|structured-dict2k|small-encode|small-decode] [OUT_DIR]"
     );
 }
 
@@ -275,8 +306,9 @@ fn parse_chart_kind(s: &str) -> Option<ChartKind> {
         "summary" => Some(ChartKind::Summary),
         "pipeline" => Some(ChartKind::Pipeline),
         "dict2k" => Some(ChartKind::Dict2k),
+        "tradeoff" => Some(ChartKind::Tradeoff),
         "sweep" => Some(ChartKind::Sweep),
-        "ratio" => Some(ChartKind::Ratio),
+        "sweep-dict2k" | "sweep_dict2k" => Some(ChartKind::SweepDict2k),
         "structured" => Some(ChartKind::Structured),
         "structured-no-dict" | "structured_no_dict" => Some(ChartKind::StructuredNoDict),
         "structured-dict2k" | "structured_dict2k" => Some(ChartKind::StructuredDict2k),
@@ -293,7 +325,28 @@ impl Config {
             hw_label: detect_hardware(),
             styles: vec![
                 codec("C lz4", "lz4 (C, unsafe)", 0x60a5fa, 0x4680c4),
-                codec("lz4rip", "lz4rip (safe)", 0xf87171, 0xc45050),
+                codec_line(
+                    "C lz4 HC 2",
+                    "lz4 HC level 2 (C, unsafe)",
+                    0x2563eb,
+                    0x1e40af,
+                    LineKind::Dotted,
+                ),
+                codec("lz4rip", "lz4rip Fast (safe)", LZ4RIP, LZ4RIP_DIM),
+                codec_line(
+                    "lz4rip standard",
+                    "lz4rip Standard (safe)",
+                    LZ4RIP_STANDARD,
+                    LZ4RIP_STANDARD_DIM,
+                    LineKind::Dashed,
+                ),
+                codec_line(
+                    "lz4rip ratio",
+                    "lz4rip Ratio (safe)",
+                    LZ4RIP_RATIO,
+                    LZ4RIP_RATIO_DIM,
+                    LineKind::Dotted,
+                ),
                 codec("lz4_flex unsafe", "lz4_flex (unsafe)", 0xf59e0b, 0xc47d08),
                 codec("lz4_flex", "lz4_flex (safe)", 0x4ade80, 0x3aaf60),
                 codec(
@@ -302,14 +355,21 @@ impl Config {
                     0x60a5fa,
                     0x4680c4,
                 ),
-                codec("lz4rip (dict 2K)", "lz4rip (dict)", 0xf87171, 0xc45050),
-                codec(
-                    "C lz4 HC 2",
-                    "lz4 HC level 2 (C, unsafe)",
-                    0x60a5fa,
-                    0x4680c4,
+                codec("lz4rip (dict 2K)", "lz4rip Fast (dict)", LZ4RIP, LZ4RIP_DIM),
+                codec_line(
+                    "lz4rip standard (dict 2K)",
+                    "lz4rip Standard (dict)",
+                    LZ4RIP_STANDARD,
+                    LZ4RIP_STANDARD_DIM,
+                    LineKind::Dashed,
                 ),
-                codec("lz4rip ratio", "lz4rip ratio (safe)", 0xf87171, 0xc45050),
+                codec_line(
+                    "lz4rip ratio (dict 2K)",
+                    "lz4rip Ratio (dict)",
+                    LZ4RIP_RATIO,
+                    LZ4RIP_RATIO_DIM,
+                    LineKind::Dotted,
+                ),
             ],
         }
     }
@@ -319,23 +379,23 @@ impl Config {
     }
 }
 
-/// The style of `key`: `reference` if it is that codec, else its own.
-fn chart_style<'a>(
-    cfg: &'a Config,
-    reference: Option<&'a CodecStyle>,
-    key: &str,
-) -> Option<&'a CodecStyle> {
-    reference
-        .filter(|r| r.key == key)
-        .or_else(|| cfg.style(key))
+fn codec(key: &'static str, label: &'static str, color: u32, dim: u32) -> CodecStyle {
+    codec_line(key, label, color, dim, LineKind::Solid)
 }
 
-fn codec(key: &'static str, label: &'static str, color: u32, dim: u32) -> CodecStyle {
+fn codec_line(
+    key: &'static str,
+    label: &'static str,
+    color: u32,
+    dim: u32,
+    line: LineKind,
+) -> CodecStyle {
     CodecStyle {
         key,
         label,
         color: hex_color(color),
         dim: hex_color(dim),
+        line,
     }
 }
 
@@ -572,7 +632,7 @@ fn draw_summary(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     }
 
     let width = 850;
-    let height = 480;
+    let height = 500;
     let x_left = 70.0;
     let x_right = 830.0;
     let plot_w = x_right - x_left;
@@ -605,11 +665,23 @@ fn draw_summary(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
 
     let group_w = plot_w / groups.len() as f64;
     let bar_w = (group_w * 0.7 / codecs.len() as f64).min(50.0).round();
-    // Whole-pixel pitch, so every gap in a group rounds to the same width.
-    let bar_step = (bar_w + bar_w * 0.15 / codecs.len() as f64).round();
-    let group_gap = group_w * 0.2;
+    // A library's modes stand together: 2 px between them, more elsewhere.
+    let gap_after = |ci: usize| {
+        let together = codecs
+            .get(ci + 1)
+            .is_some_and(|next| family_of(codecs[ci]).is_some_and(|f| family_of(next) == Some(f)));
+        if together { 2.0 } else { (bar_w * 0.3).round() }
+    };
+    let offsets = (0..codecs.len())
+        .scan(0.0, |x, ci| {
+            let at = *x;
+            *x += bar_w + gap_after(ci);
+            Some(at)
+        })
+        .collect::<Vec<_>>();
+    let span = offsets.last().map_or(0.0, |o| o + bar_w);
     for (gi, (group, _)) in groups.iter().enumerate() {
-        let group_x = (x_left + gi as f64 * group_w + group_gap / 2.0).round();
+        let group_x = (x_left + gi as f64 * group_w + (group_w - span) / 2.0).round();
         for (ci, codec) in codecs.iter().enumerate() {
             let Some(parts) = group_data.get(&((*group).to_string(), (*codec).to_string())) else {
                 continue;
@@ -619,7 +691,7 @@ fn draw_summary(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
             };
             draw_stack(
                 &area,
-                group_x + ci as f64 * bar_step,
+                group_x + offsets[ci],
                 bar_w,
                 p_top,
                 p_bot,
@@ -628,11 +700,49 @@ fn draw_summary(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
                 style,
             )?;
         }
+        for (name, members) in FAMILIES {
+            let shown = (0..codecs.len())
+                .filter(|&ci| members.contains(&codecs[ci]))
+                .collect::<Vec<_>>();
+            let (Some(&first), Some(&last)) = (shown.first(), shown.last()) else {
+                continue;
+            };
+            if first == last {
+                continue;
+            }
+            for &ci in &shown {
+                text(
+                    &area,
+                    mode_name(codecs[ci]),
+                    px(group_x + offsets[ci] + bar_w / 2.0),
+                    px(p_bot + 11.0),
+                    9,
+                    MUTED,
+                    HPos::Center,
+                    false,
+                )?;
+            }
+            let x1 = group_x + offsets[first];
+            let x2 = group_x + offsets[last] + bar_w;
+            line(&area, x1, p_bot + 21.0, x2, p_bot + 21.0, FAINT, 1)?;
+            line(&area, x1, p_bot + 17.0, x1, p_bot + 21.0, FAINT, 1)?;
+            line(&area, x2, p_bot + 17.0, x2, p_bot + 21.0, FAINT, 1)?;
+            text(
+                &area,
+                *name,
+                px((x1 + x2) / 2.0),
+                px(p_bot + 31.0),
+                9,
+                MUTED,
+                HPos::Center,
+                false,
+            )?;
+        }
         text(
             &area,
             *group,
-            px(group_x + codecs.len() as f64 * bar_w / 2.0),
-            px(p_bot + 20.0),
+            px(group_x + span / 2.0),
+            px(p_bot + 52.0),
             11,
             TEXT,
             HPos::Center,
@@ -640,17 +750,18 @@ fn draw_summary(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
         )?;
     }
 
-    let leg_y = p_bot + 52.0;
+    let leg_y = p_bot + 82.0;
+    let columns = 3;
     draw_legend(
         &area,
         cfg,
         &rows,
         &codecs,
-        width as f64 / 2.0 - 200.0,
+        width as f64 / 2.0 - columns as f64 * 115.0,
         leg_y,
-        2,
+        columns,
     )?;
-    let rows = codecs.len().div_ceil(2);
+    let rows = codecs.len().div_ceil(columns);
     draw_segment_legend(
         &area,
         width as f64 / 2.0,
@@ -663,9 +774,258 @@ fn draw_summary(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Compression speed against ratio on the whole Silesia files, every codec
+/// and profile: `tradeoff.svg`. Each library's modes are joined by a line.
+fn draw_tradeoff(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
+    let rows = main_rows(cfg);
+    let codecs = select_codecs(&rows, TRADEOFF_CODEC_ORDER);
+    if codecs.is_empty() {
+        return Err(
+            "tradeoff: no main cache rows. Run `cargo run --release --example lz4rip_bench` first."
+                .into(),
+        );
+    }
+    require_silesia_rows(&rows, &codecs, "tradeoff")?;
+    let groups = [
+        ("Compressible", COMPRESSIBLE),
+        ("Incompressible", INCOMPRESSIBLE),
+    ];
+    // (compress MB/s, ratio) per codec, over a group's files together.
+    let points = groups.map(|(_, files)| {
+        codecs
+            .iter()
+            .filter_map(|codec| {
+                let subset = rows
+                    .iter()
+                    .filter(|r| r.codec == *codec && files.contains(&r.input.as_str()));
+                let (input, output, ns) = subset.fold((0usize, 0usize, 0.0), |acc, r| {
+                    (
+                        acc.0 + r.input_size,
+                        acc.1 + r.compressed_size,
+                        acc.2 + r.compress_ns,
+                    )
+                });
+                (output > 0 && ns > 0.0).then(|| {
+                    (
+                        *codec,
+                        (input as f64 / ns * 1000.0, input as f64 / output as f64),
+                    )
+                })
+            })
+            .collect::<BTreeMap<_, _>>()
+    });
+
+    let width = 850;
+    let margin_l = 80.0;
+    let margin_r = 30.0;
+    let column_gap = 85.0;
+    let top = if cfg.hw_label.is_some() { 62.0 } else { 45.0 } + 45.0;
+    let plot_h = 260.0;
+    let plot_w = (width as f64 - margin_l - margin_r - column_gap) / groups.len() as f64;
+    let columns = 3;
+    let legend_y = top + plot_h + 62.0;
+    let height = (legend_y + codecs.len().div_ceil(columns) as f64 * LEGEND_ROW_H + 10.0) as u32;
+    let path = output_path(out_dir, "tradeoff.svg");
+    let area = root(&path, width, height)?;
+    chart_header(
+        &area,
+        width,
+        "12-file Silesia: Compression Speed vs Ratio (log X, up and right is better)",
+        cfg.hw_label.as_deref(),
+        22,
+    )?;
+    for (gi, ((group, files), pts)) in groups.iter().zip(&points).enumerate() {
+        let x_left = margin_l + gi as f64 * (plot_w + column_gap);
+        let x_right = x_left + plot_w;
+        let y_bot = top + plot_h;
+        text(
+            &area,
+            format!("{group} ({} files)", files.len()),
+            px(x_left + plot_w / 2.0),
+            px(top - 22.0),
+            13,
+            TEXT,
+            HPos::Center,
+            true,
+        )?;
+        if pts.is_empty() {
+            continue;
+        }
+        let speeds = pts.values().map(|p| p.0);
+        // The axis ends on round values, so both ends carry a label.
+        let s_lo = round_down(speeds.clone().fold(f64::INFINITY, f64::min) / 1.15);
+        let s_hi = round_up(speeds.fold(0.0, f64::max) * 1.15);
+        let ratios = pts.values().map(|p| p.1);
+        let r_min = ratios.clone().fold(f64::INFINITY, f64::min);
+        let r_max = ratios.fold(0.0, f64::max);
+        let pad = (r_max - r_min).max(0.05) * 0.15;
+        let step = nice_step(r_max - r_min + 2.0 * pad, 5);
+        let r_lo = ((r_min - pad) / step).floor() * step;
+        let r_hi = ((r_max + pad) / step).ceil() * step;
+        let map_x =
+            |v: f64| x_left + (v.log10() - s_lo.log10()) / (s_hi.log10() - s_lo.log10()) * plot_w;
+        let map_y = |v: f64| y_bot - (v - r_lo) / (r_hi - r_lo) * plot_h;
+
+        line(&area, x_left, y_bot, x_right, y_bot, AXIS, 2)?;
+        line(&area, x_left, top, x_left, y_bot, AXIS, 1)?;
+        // A grid line at every multiple; labels on both ends first, then on
+        // 1, 2 and 5 times a power of ten, then on the rest, each only where
+        // it clears the labels already placed.
+        let grid = log_ticks_at(
+            s_lo,
+            s_hi,
+            &[1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+        );
+        for &tick in &grid {
+            line(&area, map_x(tick), top, map_x(tick), y_bot, GRID, 1)?;
+        }
+        let round = |v: f64| {
+            let m = v / 10f64.powf(v.log10().floor());
+            [1.0, 2.0, 5.0].iter().any(|r| (m - r).abs() < 1e-9)
+        };
+        let order = [s_lo, s_hi]
+            .into_iter()
+            .chain(grid.iter().copied().filter(|&t| round(t)))
+            .chain(grid.iter().copied().filter(|&t| !round(t)));
+        let mut labeled: Vec<f64> = Vec::new();
+        for tick in order {
+            let x = map_x(tick);
+            if labeled.iter().any(|&l| (l - x).abs() < 55.0) {
+                continue;
+            }
+            labeled.push(x);
+            text(
+                &area,
+                fmt_throughput(tick),
+                px(x),
+                px(y_bot + 14.0),
+                9,
+                MUTED,
+                HPos::Center,
+                false,
+            )?;
+        }
+        let decimals = if step < 0.1 { 2 } else { 1 };
+        let mut tick = r_lo;
+        while tick <= r_hi + step / 2.0 {
+            let y = map_y(tick);
+            line(&area, x_left, y, x_right, y, GRID, 1)?;
+            text(
+                &area,
+                format!("{tick:.decimals$}×"),
+                px(x_left - 7.0),
+                px(y),
+                9,
+                MUTED,
+                HPos::Right,
+                false,
+            )?;
+            tick += step;
+        }
+        text(
+            &area,
+            "compress throughput",
+            px(x_left + plot_w / 2.0),
+            px(y_bot + 34.0),
+            11,
+            TEXT,
+            HPos::Center,
+            true,
+        )?;
+        vtext(
+            &area,
+            "ratio (input / compressed)",
+            px(x_left - 55.0),
+            px(top + plot_h / 2.0),
+            10,
+            TEXT,
+        )?;
+        // lz4rip's line last, so no other line covers it.
+        for (_, family) in FAMILIES.iter().rev() {
+            let line_pts = family
+                .iter()
+                .filter_map(|c| pts.get(c).map(|&(v, r)| (map_x(v), map_y(r))))
+                .collect::<Vec<_>>();
+            if let Some(style) = cfg.style(family[0]) {
+                polyline(&area, &line_pts, style.color, 1, 0.5, false)?;
+            }
+        }
+        let dots = pts
+            .values()
+            .map(|&(v, r)| (map_x(v), map_y(r)))
+            .collect::<Vec<_>>();
+        for codec in draw_order(&codecs) {
+            if let (Some(&(v, r)), Some(style)) = (pts.get(codec), cfg.style(codec)) {
+                dot(&area, map_x(v), map_y(r), 5, style.color)?;
+            }
+        }
+        let mut placed: Vec<(f64, f64, f64, f64)> = Vec::new();
+        for codec in &codecs {
+            let (Some(&(v, r)), Some(style)) = (pts.get(codec), cfg.style(codec)) else {
+                continue;
+            };
+            let (x, y) = (map_x(v), map_y(r));
+            let label = tradeoff_label(codec);
+            let w = label.len() as f64 * 5.6;
+            let h = 12.0;
+            // Right, left, above, below, then the corners: the first spot that
+            // stays in the plot and clear of the other labels and points.
+            let spots = [
+                (x + 8.0, y),
+                (x - 8.0 - w, y),
+                (x - w / 2.0, y - 14.0),
+                (x - w / 2.0, y + 14.0),
+                (x + 8.0, y - 13.0),
+                (x + 8.0, y + 13.0),
+                (x - 8.0 - w, y - 13.0),
+                (x - 8.0 - w, y + 13.0),
+            ];
+            let clear = |&(lx, ly): &(f64, f64)| {
+                let b = (lx, ly - h / 2.0, lx + w, ly + h / 2.0);
+                let overlaps =
+                    |o: &(f64, f64, f64, f64)| b.0 < o.2 && o.0 < b.2 && b.1 < o.3 && o.1 < b.3;
+                b.0 >= x_left
+                    && b.2 <= x_right
+                    && b.1 >= top
+                    && b.3 <= y_bot
+                    && !placed.iter().any(overlaps)
+                    && !dots
+                        .iter()
+                        .any(|&(dx, dy)| overlaps(&(dx - 5.0, dy - 5.0, dx + 5.0, dy + 5.0)))
+            };
+            let (lx, ly) = spots.iter().copied().find(clear).unwrap_or(spots[0]);
+            placed.push((lx, ly - h / 2.0, lx + w, ly + h / 2.0));
+            text(
+                &area,
+                label,
+                px(lx),
+                px(ly),
+                9,
+                style.color,
+                HPos::Left,
+                false,
+            )?;
+        }
+    }
+    draw_legend(
+        &area,
+        cfg,
+        &rows,
+        &codecs,
+        width as f64 / 2.0 - columns as f64 * 115.0,
+        legend_y,
+        columns,
+    )?;
+    area.present()?;
+    drop(area);
+    finish_svg(&path, width, height)?;
+    println!("wrote {}", path.display());
+    Ok(())
+}
+
 fn draw_pipeline(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let rows = main_rows(cfg);
-    let codecs = select_codecs(&rows, MAIN_CODEC_ORDER);
+    let codecs = select_codecs(&rows, PIPELINE_CODEC_ORDER);
     if codecs.is_empty() {
         return Err(
             "pipeline: no main cache rows. Run `cargo run --release --example lz4rip_bench` first."
@@ -897,32 +1257,19 @@ struct SweepPanel {
 }
 
 fn draw_sweep(cfg: &Config, out_dir: &Path, chart: &SweepChart) -> Result<(), Box<dyn Error>> {
-    let mut rows = load_cache_dir(&cache_dir(cfg).join(chart.cache));
+    let rows = load_cache_dir(&cache_dir(cfg).join("sweep"));
     let codecs = select_codecs(&rows, chart.codecs);
     if codecs.is_empty() {
         return Err(format!(
-            "{}: no cache rows. Run `{}` first.",
-            chart.file, chart.bench
+            "{}: no cache rows. Run `cargo run --release --example lz4rip_bench -- --sweep` first.",
+            chart.file
         )
         .into());
     }
-    if let Some(r) = &chart.reference {
-        r.add_rows(&mut rows, &cache_dir(cfg));
-    }
-    let reference = chart.reference.as_ref().map(Reference::style);
-    let reference_key = reference
-        .as_ref()
-        .map(|r| r.key)
-        .filter(|key| rows.iter().any(|r| r.codec == *key));
-    // The reference first, so the compared codecs draw over it.
-    let lines = reference_key
-        .into_iter()
-        .chain(codecs.iter().copied())
-        .collect::<Vec<_>>();
 
     let mut grouped: BTreeMap<(String, usize), Vec<BenchRow>> = BTreeMap::new();
     for row in &rows {
-        if lines.iter().any(|c| row.codec == *c) {
+        if codecs.iter().any(|c| row.codec == *c) {
             grouped
                 .entry((row.codec.clone(), row.input_size))
                 .or_default()
@@ -942,13 +1289,6 @@ fn draw_sweep(cfg: &Config, out_dir: &Path, chart: &SweepChart) -> Result<(), Bo
         return Err("sweep: not enough size points in cache".into());
     }
 
-    let mut seen = BTreeSet::new();
-    let legend_codecs = codecs
-        .iter()
-        .map(|codec| sweep_base_codec(codec))
-        .filter(|codec| seen.insert(*codec))
-        .chain(reference_key)
-        .collect::<Vec<_>>();
     let panels = [
         SweepPanel {
             title: "Compress",
@@ -982,7 +1322,7 @@ fn draw_sweep(cfg: &Config, out_dir: &Path, chart: &SweepChart) -> Result<(), Bo
         ("Incompressible", INCOMPRESSIBLE),
     ];
     let width = 850;
-    let legend_rows = legend_codecs.len().div_ceil(SWEEP_LEGEND_COLS);
+    let legend_rows = codecs.len().div_ceil(SWEEP_LEGEND_COLS);
     let margin_l = 80.0;
     let margin_r = 25.0;
     let margin_top = if cfg.hw_label.is_some() { 62.0 } else { 43.0 };
@@ -992,7 +1332,7 @@ fn draw_sweep(cfg: &Config, out_dir: &Path, chart: &SweepChart) -> Result<(), Bo
     let panel_top = margin_top + 50.0;
     let total_h = panels.len() as f64 * panel_h + (panels.len() - 1) as f64 * panel_gap;
     let plot_bottom = panel_top + total_h;
-    let height = (plot_bottom + 110.0 + (legend_rows - 1) as f64 * LEGEND_ROW_H) as u32;
+    let height = (plot_bottom + 70.0 + legend_rows as f64 * LEGEND_ROW_H) as u32;
     let plot_w = (width as f64 - margin_l - margin_r - column_gap) / groups.len() as f64;
 
     let path = output_path(out_dir, chart.file);
@@ -1051,10 +1391,9 @@ fn draw_sweep(cfg: &Config, out_dir: &Path, chart: &SweepChart) -> Result<(), Bo
             } * 1.15;
             draw_sweep_panel(
                 cfg,
-                reference.as_ref(),
                 &area,
                 group_metrics,
-                &lines,
+                &codecs,
                 &sizes,
                 panel_top + i as f64 * (panel_h + panel_gap),
                 panel_h,
@@ -1062,20 +1401,19 @@ fn draw_sweep(cfg: &Config, out_dir: &Path, chart: &SweepChart) -> Result<(), Bo
                 plot_w,
                 panel,
                 value_max,
-                chart.dict_styles,
             )?;
         }
     }
 
-    draw_sweep_legend(
+    draw_line_legend(
         &area,
         cfg,
-        chart.reference.as_ref(),
         &rows,
-        &legend_codecs,
+        &codecs,
         margin_l,
         plot_bottom + 56.0,
-        chart.dict_styles,
+        SWEEP_LEGEND_COLS,
+        sweep_label,
     )?;
     area.present()?;
     drop(area);
@@ -1173,13 +1511,12 @@ fn draw_structured(cfg: &Config, out_dir: &Path, dict: bool) -> Result<(), Box<d
     draw_y_grid(&area, x_left, x_right, p_top, p_bot, y_max, false)?;
 
     let group_w = plot_w / sizes.len() as f64;
-    let n_slots = 4.0;
+    let n_slots = codecs.len() as f64;
     let bar_w = group_w * 0.75 / n_slots;
     let gap = group_w * 0.25;
     for (gi, size) in sizes.iter().enumerate() {
         let group_x = x_left + gi as f64 * group_w + gap / 2.0;
-        for codec in &codecs {
-            let slot = slot_for(codec);
+        for (slot, codec) in codecs.iter().enumerate() {
             let Some(parts) = stacks.get(&(*size, (*codec).to_string())) else {
                 continue;
             };
@@ -1210,16 +1547,17 @@ fn draw_structured(cfg: &Config, out_dir: &Path, dict: bool) -> Result<(), Box<d
     }
 
     let leg_y = p_bot + 42.0;
+    let columns = if codecs.len() > 4 { 3 } else { 2 };
     draw_legend(
         &area,
         cfg,
         &rows,
         &codecs,
-        width as f64 / 2.0 - 200.0,
+        width as f64 / 2.0 - columns as f64 * 115.0,
         leg_y,
-        2,
+        columns,
     )?;
-    let rows = codecs.len().div_ceil(2);
+    let rows = codecs.len().div_ceil(columns);
     draw_segment_legend(
         &area,
         width as f64 / 2.0,
@@ -1355,7 +1693,7 @@ fn draw_small(cfg: &Config, out_dir: &Path, decode: bool) -> Result<(), Box<dyn 
                 )?;
             }
         }
-        for codec in &codecs {
+        for codec in draw_order(&codecs) {
             let Some(style) = cfg.style(codec) else {
                 continue;
             };
@@ -1363,10 +1701,7 @@ fn draw_small(cfg: &Config, out_dir: &Path, decode: bool) -> Result<(), Box<dyn 
                 .iter()
                 .filter_map(|&s| value(codec, prefix, s).map(|v| (map_x(s), map_y(v))))
                 .collect::<Vec<_>>();
-            polyline(&area, &pts, style.color, 2, 1.0, false)?;
-            for (x, y) in pts {
-                dot(&area, x, y, 3, style.color)?;
-            }
+            draw_series(&area, &pts, style)?;
             if let Some(own) = own_codec(codec) {
                 let pts = sizes
                     .iter()
@@ -1384,14 +1719,15 @@ fn draw_small(cfg: &Config, out_dir: &Path, decode: bool) -> Result<(), Box<dyn 
         11,
         TEXT,
     )?;
-    draw_legend(
+    draw_line_legend(
         &area,
         cfg,
         &rows,
         &codecs,
-        left + 40.0,
+        left + 10.0,
         top + total_h + 50.0,
-        2,
+        3,
+        |codec| cfg.style(codec).map_or("unknown", |s| s.label),
     )?;
     if decode {
         text(
@@ -1414,7 +1750,6 @@ fn draw_small(cfg: &Config, out_dir: &Path, decode: bool) -> Result<(), Box<dyn 
 
 fn draw_sweep_panel(
     cfg: &Config,
-    reference: Option<&CodecStyle>,
     area: &Area<'_>,
     metrics: &BTreeMap<(String, usize), f64>,
     codecs: &[&str],
@@ -1425,7 +1760,6 @@ fn draw_sweep_panel(
     plot_w: f64,
     panel: &SweepPanel,
     value_max: f64,
-    dict_styles: bool,
 ) -> Result<(), Box<dyn Error>> {
     let y_bot = panel_top + panel_h;
     let x_right = margin_l + plot_w;
@@ -1501,24 +1835,79 @@ fn draw_sweep_panel(
             false,
         )?;
     }
-    for codec in codecs {
-        let base = sweep_base_codec(codec);
-        let Some(style) = chart_style(cfg, reference, base) else {
+    for codec in draw_order(codecs) {
+        let Some(style) = cfg.style(sweep_base_codec(codec)) else {
             continue;
         };
-        let is_reference = reference.is_some_and(|r| r.key == *codec);
-        let solid = !is_reference && (!dict_styles || base != *codec);
-        let mut points = Vec::new();
-        for size in sizes {
-            if let Some(value) = metrics.get(&((*codec).to_string(), *size)) {
-                points.push((x_pos(*size), y_pos(*value)));
-            }
-        }
-        polyline(area, &points, style.color, 2, 1.0, !solid)?;
-        if solid {
-            for (x, y) in points {
+        let points = sizes
+            .iter()
+            .filter_map(|size| {
+                metrics
+                    .get(&((*codec).to_string(), *size))
+                    .map(|v| (x_pos(*size), y_pos(*v)))
+            })
+            .collect::<Vec<_>>();
+        draw_series(area, &points, style)?;
+    }
+    Ok(())
+}
+
+/// A codec's line through `points` in its style.
+fn draw_series(
+    area: &Area<'_>,
+    points: &[(f64, f64)],
+    style: &CodecStyle,
+) -> Result<(), Box<dyn Error>> {
+    match style.line {
+        LineKind::Solid => {
+            polyline(area, points, style.color, 2, 1.0, false)?;
+            for &(x, y) in points {
                 dot(area, x, y, 3, style.color)?;
             }
+        }
+        LineKind::Dashed => patterned_line(area, points, style.color, 2, 7.0, 4.0)?,
+        LineKind::Dotted => patterned_line(area, points, style.color, 2, 2.0, 3.0)?,
+    }
+    Ok(())
+}
+
+/// A dashed line through `points` whose pattern runs on across them.
+fn patterned_line(
+    area: &Area<'_>,
+    points: &[(f64, f64)],
+    color: RGBColor,
+    width: u32,
+    dash: f64,
+    gap: f64,
+) -> Result<(), Box<dyn Error>> {
+    let mut phase = 0.0;
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = (dx * dx + dy * dy).sqrt();
+        let mut pos: f64 = 0.0;
+        while pos < len {
+            let at = phase % (dash + gap);
+            let run = if at < dash {
+                dash - at
+            } else {
+                dash + gap - at
+            }
+            .min(len - pos);
+            if at < dash {
+                let (t1, t2) = (pos / len, (pos + run) / len);
+                line(
+                    area,
+                    a.0 + dx * t1,
+                    a.1 + dy * t1,
+                    a.0 + dx * t2,
+                    a.1 + dy * t2,
+                    color,
+                    width,
+                )?;
+            }
+            pos += run;
+            phase += run;
         }
     }
     Ok(())
@@ -1547,16 +1936,6 @@ fn compute_pipeline(row: &BenchRow) -> (f64, f64, f64) {
         (row.compressed_size as f64 / row.input_size as f64) * (1e9 / TRANSFER_RATE),
         row.decompress_ns / 1e9 * per_gb,
     )
-}
-
-fn slot_for(codec: &str) -> usize {
-    match codec {
-        "C lz4" | "C lz4 (dict 2K)" => 0,
-        "lz4rip" | "lz4rip (dict 2K)" => 1,
-        "lz4_flex unsafe" => 2,
-        "lz4_flex" => 3,
-        _ => 0,
-    }
 }
 
 fn geomean(values: impl Iterator<Item = f64>) -> Option<f64> {
@@ -1897,39 +2276,37 @@ fn draw_segment_legend(area: &Area<'_>, mid_x: f64, y: f64) -> Result<(), Box<dy
     Ok(())
 }
 
-fn draw_sweep_legend(
+/// A legend of line samples: each codec's line style and its label.
+fn draw_line_legend<'l>(
     area: &Area<'_>,
     cfg: &Config,
-    reference: Option<&Reference>,
     data: &[BenchRow],
     codecs: &[&str],
     x: f64,
     y: f64,
-    dict_styles: bool,
+    columns: usize,
+    label: impl Fn(&str) -> &'l str,
 ) -> Result<(), Box<dyn Error>> {
-    let reference_style = reference.map(Reference::style);
-    let label = |codec: &str| match reference {
-        Some(r) if r.codec == codec => r.label.to_string(),
-        _ => codec_label(sweep_label(codec), data, codec),
-    };
-    // About 5.5 px per character at size 10, plus the swatch and a gap.
-    let longest = codecs.iter().map(|c| label(c).len()).max().unwrap_or(0);
-    let col_w = (longest as f64 * 5.5 + 30.0).max(175.0);
+    let full = |codec: &str| codec_label(label(sweep_base_codec(codec)), data, codec);
+    // About 5.5 px per character at size 10, plus the sample and a gap.
+    let longest = codecs.iter().map(|c| full(c).len()).max().unwrap_or(0);
+    let col_w = (longest as f64 * 5.5 + 40.0).max(175.0);
     for (i, codec) in codecs.iter().enumerate() {
-        let Some(style) = chart_style(cfg, reference_style.as_ref(), codec) else {
+        let Some(style) = cfg.style(sweep_base_codec(codec)) else {
             continue;
         };
-        let lx = x + (i % SWEEP_LEGEND_COLS) as f64 * col_w;
-        let ly = y + (i / SWEEP_LEGEND_COLS) as f64 * LEGEND_ROW_H;
-        if reference.is_some_and(|r| r.codec == *codec) {
-            dashed_line(area, (lx - 2.0, ly), (lx + 14.0, ly), style.color, 2)?;
+        let lx = x + (i % columns) as f64 * col_w;
+        let ly = y + (i / columns) as f64 * LEGEND_ROW_H;
+        if style.line == LineKind::Solid {
+            line(area, lx - 2.0, ly, lx + 20.0, ly, style.color, 2)?;
+            dot(area, lx + 9.0, ly, 3, style.color)?;
         } else {
-            rect(area, lx, ly - 6.0, lx + 12.0, ly + 6.0, style.color)?;
+            draw_series(area, &[(lx - 2.0, ly), (lx + 20.0, ly)], style)?;
         }
         text(
             area,
-            label(codec),
-            px(lx + 18.0),
+            full(codec),
+            px(lx + 26.0),
             px(ly),
             10,
             TEXT,
@@ -1937,33 +2314,6 @@ fn draw_sweep_legend(
             false,
         )?;
     }
-    if !dict_styles {
-        return Ok(());
-    }
-    let style_y = y + codecs.len().div_ceil(SWEEP_LEGEND_COLS) as f64 * LEGEND_ROW_H + 4.0;
-    line(area, x, style_y, x + 20.0, style_y, MUTED, 2)?;
-    dot(area, x + 10.0, style_y, 3, MUTED)?;
-    text(
-        area,
-        "solid = with 2 KiB dictionary",
-        px(x + 26.0),
-        px(style_y),
-        9,
-        MUTED,
-        HPos::Left,
-        false,
-    )?;
-    dashed_line(area, (x + 250.0, style_y), (x + 270.0, style_y), MUTED, 2)?;
-    text(
-        area,
-        "dashed = no dictionary",
-        px(x + 276.0),
-        px(style_y),
-        9,
-        MUTED,
-        HPos::Left,
-        false,
-    )?;
     Ok(())
 }
 
@@ -2015,6 +2365,30 @@ fn log_ticks_at(min_val: f64, max_val: f64, mults: &[f64]) -> Vec<f64> {
     ticks
 }
 
+/// Multiples of a power of ten an axis may end on.
+const ROUND_STEPS: &[f64] = &[1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
+
+/// The largest of [`ROUND_STEPS`] times a power of ten at or below `v`.
+fn round_down(v: f64) -> f64 {
+    let p = 10f64.powf(v.log10().floor());
+    ROUND_STEPS
+        .iter()
+        .rev()
+        .map(|m| m * p)
+        .find(|&r| r <= v * (1.0 + 1e-9))
+        .unwrap_or(p)
+}
+
+/// The smallest of [`ROUND_STEPS`] times a power of ten at or above `v`.
+fn round_up(v: f64) -> f64 {
+    let p = 10f64.powf(v.log10().floor());
+    ROUND_STEPS
+        .iter()
+        .map(|m| m * p)
+        .find(|&r| r >= v * (1.0 - 1e-9))
+        .unwrap_or(10.0 * p)
+}
+
 fn human_size(n: usize) -> String {
     if n >= 1_000_000 {
         format!("{:.1} MB", n as f64 / 1_000_000.0)
@@ -2050,11 +2424,60 @@ fn sweep_base_codec(codec: &str) -> &str {
 fn sweep_label(codec: &str) -> &'static str {
     match codec {
         "C lz4" => "lz4 (C, unsafe)",
-        "lz4rip" => "lz4rip",
+        "C lz4 HC 2" => "lz4 HC level 2 (C, unsafe)",
+        "lz4rip" => "lz4rip Fast",
+        "lz4rip standard" => "lz4rip Standard",
+        "lz4rip ratio" => "lz4rip Ratio",
         "lz4_flex unsafe" => "lz4_flex (unsafe)",
         "lz4_flex" => "lz4_flex (safe)",
-        "C lz4 HC 2" => "lz4 HC level 2 (C, unsafe)",
-        "lz4rip ratio" => "lz4rip ratio",
         _ => "unknown",
+    }
+}
+
+/// Whether `codec` is one of lz4rip's profiles.
+fn is_lz4rip(codec: &str) -> bool {
+    codec == "lz4rip" || codec.starts_with("lz4rip ")
+}
+
+/// A codec's mode within its library, as the summary prints it under its bar.
+fn mode_name(codec: &str) -> &'static str {
+    match codec {
+        "lz4rip" => "Fast",
+        "lz4rip standard" => "Standard",
+        "lz4rip ratio" => "Ratio",
+        "C lz4" => "default",
+        "C lz4 HC 2" => "HC 2",
+        _ => "",
+    }
+}
+
+/// The index in [`FAMILIES`] of `codec`'s library.
+fn family_of(codec: &str) -> Option<usize> {
+    FAMILIES
+        .iter()
+        .position(|(_, members)| members.contains(&codec))
+}
+
+/// `codecs` in the order to draw their lines and dots: the others first,
+/// then lz4rip's, so none covers them, with its default profile on top.
+fn draw_order<'a>(codecs: &[&'a str]) -> Vec<&'a str> {
+    let ours = |c: &&str| is_lz4rip(sweep_base_codec(c));
+    let others = codecs.iter().copied().filter(|c| !ours(c));
+    others
+        .chain(codecs.iter().rev().copied().filter(ours))
+        .collect()
+}
+
+/// A point's label on the speed against ratio chart.
+fn tradeoff_label(codec: &str) -> &'static str {
+    match codec {
+        "C lz4" => "lz4",
+        "C lz4 HC 2" => "lz4 HC 2",
+        "lz4rip" => "lz4rip Fast",
+        "lz4rip standard" => "lz4rip Standard",
+        "lz4rip ratio" => "lz4rip Ratio",
+        "lz4_flex unsafe" => "lz4_flex (unsafe)",
+        "lz4_flex" => "lz4_flex",
+        _ => "",
     }
 }

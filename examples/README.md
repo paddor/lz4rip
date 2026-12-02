@@ -7,7 +7,7 @@ Run one with `cargo run --example <name>`.
 | [`quickstart`](quickstart.rs) | block, dictionary and frame round trips |
 | [`no_alloc`](no_alloc.rs) | caller buffers, stack tables, smaller tables |
 | [`dictionary`](dictionary.rs) | training a dictionary |
-| [`ratio`](ratio.rs) | the ratio profile |
+| [`profiles`](profiles.rs) | the fast, standard and ratio profiles |
 | [`frame`](frame.rs) | linked blocks, frame dictionaries, one frame per record |
 | [`validate`](validate.rs) | checking untrusted blocks without decoding them |
 

@@ -33,6 +33,11 @@ pub fn compress_ratio(input: &[u8]) -> Vec<u8> {
     block::compress_ratio(input)
 }
 
+/// [`lz4rip::block::Profile::compress`].
+pub fn compress_profile(input: &[u8], profile: block::Profile) -> Vec<u8> {
+    profile.compress(input)
+}
+
 /// [`lz4rip::block::decompress`].
 pub fn decompress(input: &[u8], uncompressed_size: usize) -> Result<Vec<u8>, DecompressError> {
     block::decompress(input, uncompressed_size)
@@ -51,6 +56,11 @@ impl Compressor {
     /// Create a compressor.
     pub fn new() -> Self {
         Self(block::Compressor::new())
+    }
+
+    /// Create a compressor with `profile`.
+    pub fn with_profile(profile: block::Profile) -> Self {
+        Self(block::Compressor::with_profile(profile))
     }
 
     /// Compress `input` into `output`.
@@ -91,6 +101,11 @@ impl DictCompressor {
     /// Create a compressor for `dict`.
     pub fn new(dict: &[u8]) -> Self {
         Self(block::DictCompressor::new(dict))
+    }
+
+    /// Create a compressor for `dict` with `profile`.
+    pub fn with_profile(dict: &[u8], profile: block::Profile) -> Self {
+        Self(block::DictCompressor::with_profile(dict, profile))
     }
 
     /// Compress `input` into `output`.
@@ -151,6 +166,8 @@ pub enum Frame {
     Independent,
     /// Linked blocks.
     Linked,
+    /// Default settings with the standard profile.
+    Standard,
     /// Default settings with the ratio profile.
     Ratio,
 }
@@ -163,8 +180,10 @@ pub fn frame_compress(input: &[u8], chunk: usize, frame: Frame) -> io::Result<Ve
         info = info.block_mode(BlockMode::Linked);
     }
     let mut enc = FrameEncoder::with_frame_info(info, Vec::new());
-    if let Frame::Ratio = frame {
-        enc = enc.ratio_profile();
+    match frame {
+        Frame::Standard => enc = enc.profile(block::Profile::Standard),
+        Frame::Ratio => enc = enc.ratio_profile(),
+        Frame::Independent | Frame::Linked => {}
     }
     for part in input.chunks(chunk) {
         enc.write_all(part)?;

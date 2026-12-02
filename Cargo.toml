@@ -83,7 +83,7 @@ required-features = ["frame"]
 name = "no_alloc"
 
 [[example]]
-name = "ratio"
+name = "profiles"
 required-features = ["frame"]
 
 [[example]]
