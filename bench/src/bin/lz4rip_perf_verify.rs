@@ -62,23 +62,39 @@ struct Build {
     lto: bool,
 }
 
+/// Starts every function on a 64-byte line. Without the JCC erratum flag, a
+/// hot loop's speed on Skylake-family CPUs depends on its address mod 32,
+/// which any code placed before it moves: the same encoder loop measured 11%
+/// slower at 0 mod 32 than at 16. Pinned, the portable builds compare code,
+/// not where the linker put it.
+const PINNED: &str = "-Cllvm-args=-align-all-functions=6";
+
+/// The repository's config sets the JCC erratum flag on x86_64 and nothing
+/// elsewhere, so the `repo` build pins functions there: on the Apple M5 the
+/// same `Compressor` code measured 20% apart at two placements.
+const REPO_FLAGS: Option<&str> = if cfg!(target_arch = "x86_64") {
+    None
+} else {
+    Some(PINNED)
+};
+
 const BUILDS: &[Build] = &[
     Build {
         name: "repo",
-        about: "the repository's `.cargo/config.toml`: JCC erratum flag on x86_64, none elsewhere",
-        rustflags: None,
+        about: "the repository's `.cargo/config.toml`: JCC erratum flag on x86_64; elsewhere functions on 64-byte lines",
+        rustflags: REPO_FLAGS,
         lto: false,
     },
     Build {
         name: "portable",
-        about: "no rustflags, as dependent crates build",
-        rustflags: Some(""),
+        about: "as dependent crates build, with functions on 64-byte lines",
+        rustflags: Some(PINNED),
         lto: false,
     },
     Build {
         name: "portable-lto",
         about: "portable with fat LTO and one codegen unit",
-        rustflags: Some(""),
+        rustflags: Some(PINNED),
         lto: true,
     },
 ];
@@ -116,6 +132,14 @@ enum Op {
     CompressInto,
     /// One kept `block::Compressor`, `compress_into` a reused buffer.
     Compressor,
+    /// `block::Profile::Standard.compress`, one call per input.
+    Standard,
+    /// One kept `block::Compressor::with_profile(Standard)`, `compress_into`
+    /// a reused buffer.
+    StandardCompressor,
+    /// One kept `block::DictCompressor::with_profile(dict, Standard)`,
+    /// `compress_into` a reused buffer.
+    StandardDict,
     /// `block::compress_ratio`, one call per input.
     Ratio,
     /// One kept `block::RatioCompressor`, `compress_into` a reused buffer.
@@ -129,12 +153,17 @@ enum Op {
     Frame,
     /// As `Frame`, with linked blocks.
     FrameLinked,
+    /// As `Frame`, with the standard profile.
+    FrameStandard,
     /// As `Frame`, with the ratio profile.
     FrameRatio,
     /// `block::decompress` of `block::compress` blocks, sized exactly.
     Decompress,
     /// `block::decompress_into` a reused buffer, of `block::compress` blocks.
     DecompressInto,
+    /// `block::decompress_into` a reused buffer, of
+    /// `block::Profile::Standard` blocks.
+    DecompressStandard,
     /// `block::decompress_into` a reused buffer, of `block::compress_ratio`
     /// blocks.
     DecompressRatio,
@@ -154,6 +183,7 @@ impl Op {
             self,
             Op::Decompress
                 | Op::DecompressInto
+                | Op::DecompressStandard
                 | Op::DecompressRatio
                 | Op::DecompressDict
                 | Op::FrameDecode
@@ -162,7 +192,10 @@ impl Op {
     }
 
     const fn uses_dict(self) -> bool {
-        matches!(self, Op::Dict | Op::RatioDict | Op::DecompressDict)
+        matches!(
+            self,
+            Op::Dict | Op::StandardDict | Op::RatioDict | Op::DecompressDict
+        )
     }
 }
 
@@ -216,6 +249,14 @@ fn cases() -> Vec<Case> {
         case("compressor", "64k_bin", Compressor, Binary, 64 * KIB),
         case("compressor", "4k_points", Compressor, Points, 4 * KIB),
         case("compressor", "64k_points", Compressor, Points, 64 * KIB),
+        case("standard", "1k", Standard, Text, KIB),
+        case("standard", "16k", Standard, Text, 16 * KIB),
+        case("standard", "256k", Standard, Text, 256 * KIB),
+        case("standard_compressor", "256b", StandardCompressor, Text, 256),
+        case("standard_compressor", "4k", StandardCompressor, Text, 4 * KIB),
+        case("standard_compressor", "64k", StandardCompressor, Text, 64 * KIB),
+        case("standard_dict", "256b", StandardDict, Text, 256),
+        case("standard_dict", "1k", StandardDict, Text, KIB),
         case("ratio", "1k", Ratio, Text, KIB),
         case("ratio", "16k", Ratio, Text, 16 * KIB),
         case("ratio", "256k", Ratio, Text, 256 * KIB),
@@ -232,10 +273,12 @@ fn cases() -> Vec<Case> {
         case("frame", "64k", Frame, Text, 64 * KIB),
         case("frame", "4m", Frame, Text, 4 * MIB),
         case("frame", "4m_linked", FrameLinked, Text, 4 * MIB),
+        case("frame", "1m_standard", FrameStandard, Text, MIB),
         case("frame", "1m_ratio", FrameRatio, Text, MIB),
         case("incompressible", "compress_4k", Compress, Random, 4 * KIB),
         case("incompressible", "compressor_64k", Compressor, Random, 64 * KIB),
         case("incompressible", "frame_1m", Frame, Random, MIB),
+        case("incompressible", "standard_compressor_64k", StandardCompressor, Random, 64 * KIB),
         case("incompressible", "decompress_into_64k", DecompressInto, Random, 64 * KIB),
         case("decompress", "64b", Decompress, Text, 64),
         case("decompress", "1k", Decompress, Text, KIB),
@@ -250,6 +293,7 @@ fn cases() -> Vec<Case> {
         case("decompress_into", "1m", DecompressInto, Text, MIB),
         case("decompress_into", "64k_bin", DecompressInto, Binary, 64 * KIB),
         case("decompress_into", "64k_points", DecompressInto, Points, 64 * KIB),
+        case("decompress_into", "64k_standard", DecompressStandard, Text, 64 * KIB),
         case("decompress_into", "4k_ratio", DecompressRatio, Text, 4 * KIB),
         case("decompress_into", "64k_ratio", DecompressRatio, Text, 64 * KIB),
         case("dict_decode", "64b", DecompressDict, Text, 64),
@@ -621,13 +665,21 @@ fn measure(case: &Case, inputs: &[Vec<u8>], dict: &[u8], settings: &Settings) ->
     let bytes: usize = inputs.iter().map(Vec::len).sum();
     let (ns, out_bytes) = match case.op {
         Op::Compress => encode_vec(settings, inputs, app::compress),
+        Op::Standard => encode_vec(settings, inputs, |i| {
+            app::compress_profile(i, lz4rip::block::Profile::Standard)
+        }),
         Op::Ratio => encode_vec(settings, inputs, app::compress_ratio),
         Op::Frame => encode_vec(settings, inputs, frame_with(Frame::Independent)),
         Op::FrameLinked => encode_vec(settings, inputs, frame_with(Frame::Linked)),
+        Op::FrameStandard => encode_vec(settings, inputs, frame_with(Frame::Standard)),
         Op::FrameRatio => encode_vec(settings, inputs, frame_with(Frame::Ratio)),
         Op::CompressInto => encode_into(settings, inputs, |i, o| app::compress_into(i, o).unwrap()),
         Op::Compressor => {
             let mut enc = app::Compressor::new();
+            encode_into(settings, inputs, |i, o| enc.compress_into(i, o).unwrap())
+        }
+        Op::StandardCompressor => {
+            let mut enc = app::Compressor::with_profile(lz4rip::block::Profile::Standard);
             encode_into(settings, inputs, |i, o| enc.compress_into(i, o).unwrap())
         }
         Op::RatioCompressor => {
@@ -636,6 +688,10 @@ fn measure(case: &Case, inputs: &[Vec<u8>], dict: &[u8], settings: &Settings) ->
         }
         Op::Dict => {
             let mut enc = app::DictCompressor::new(dict);
+            encode_into(settings, inputs, |i, o| enc.compress_into(i, o).unwrap())
+        }
+        Op::StandardDict => {
+            let mut enc = app::DictCompressor::with_profile(dict, lz4rip::block::Profile::Standard);
             encode_into(settings, inputs, |i, o| enc.compress_into(i, o).unwrap())
         }
         Op::RatioDict => {
@@ -655,9 +711,13 @@ fn measure(case: &Case, inputs: &[Vec<u8>], dict: &[u8], settings: &Settings) ->
             });
             (ns, 0)
         }
-        Op::DecompressInto | Op::DecompressRatio => {
+        Op::DecompressInto | Op::DecompressStandard | Op::DecompressRatio => {
             let blocks: Vec<Vec<u8>> = match case.op {
                 Op::DecompressInto => inputs.iter().map(|i| app::compress(i)).collect(),
+                Op::DecompressStandard => inputs
+                    .iter()
+                    .map(|i| app::compress_profile(i, lz4rip::block::Profile::Standard))
+                    .collect(),
                 _ => inputs.iter().map(|i| app::compress_ratio(i)).collect(),
             };
             let ns = decode_into(case, settings, inputs, &blocks, |b, o| {

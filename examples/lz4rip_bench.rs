@@ -276,36 +276,103 @@ fn bench_loop<F: FnMut()>(warmup: usize, target_ns: u64, rounds: usize, mut f: F
     best
 }
 
-fn bench_lz4rip(data: &[u8], name: &str, target_ns: u64) -> BenchResult {
-    let max_out = lz4rip::block::get_maximum_output_size(data.len());
+/// One-shot compression and decompression of a whole file with `compress`
+/// and `decompress`, after checking that the round trip restores `data`.
+fn bench_whole(
+    codec: &str,
+    data: &[u8],
+    name: &str,
+    target_ns: u64,
+    max_out: usize,
+    mut compress: impl FnMut(&[u8], &mut [u8]) -> usize,
+    mut decompress: impl FnMut(&[u8], &mut [u8]) -> usize,
+) -> BenchResult {
     let mut comp_buf = vec![0u8; max_out];
-    let comp_len = app::lz4rip::compress_into(data, &mut comp_buf).unwrap();
+    let comp_len = compress(data, &mut comp_buf);
     let compressed = comp_buf[..comp_len].to_vec();
     let mut decomp_buf = vec![0u8; data.len()];
+    assert_eq!(
+        decompress(&compressed, &mut decomp_buf),
+        data.len(),
+        "{codec}: wrong decoded length"
+    );
+    assert!(decomp_buf == data, "{codec}: wrong decoded bytes");
 
     let compress_ns = bench_loop(3, target_ns, 10, || {
-        let _ = app::lz4rip::compress_into(
+        std::hint::black_box(compress(
             std::hint::black_box(data),
             std::hint::black_box(&mut comp_buf),
-        );
+        ));
     });
-
     let decompress_ns = bench_loop(3, target_ns, 10, || {
-        let _ = app::lz4rip::decompress_into(
+        std::hint::black_box(decompress(
             std::hint::black_box(&compressed),
             std::hint::black_box(&mut decomp_buf),
-        );
+        ));
     });
 
     BenchResult {
-        codec: LZ4RIP_CODEC.to_string(),
-        version: codec_version(LZ4RIP_CODEC),
+        codec: codec.to_string(),
+        version: codec_version(codec),
         input_name: name.to_string(),
         input_size: data.len(),
         compressed_size: comp_len,
         compress_ns,
         decompress_ns,
     }
+}
+
+/// The lz4rip profile behind a codec name, with or without a dictionary
+/// suffix: `lz4rip` is the fast profile.
+fn lz4rip_profile(codec: &str) -> Option<app::lz4rip::Profile> {
+    match codec.split(" (").next()? {
+        "lz4rip" => Some(app::lz4rip::Profile::Fast),
+        "lz4rip standard" => Some(app::lz4rip::Profile::Standard),
+        "lz4rip ratio" => Some(app::lz4rip::Profile::Ratio),
+        _ => None,
+    }
+}
+
+/// Whole-file one-shot compression with an lz4rip profile. The fast profile
+/// goes through `compress_into`, as most callers use it.
+fn bench_lz4rip(codec: &str, data: &[u8], name: &str, target_ns: u64) -> BenchResult {
+    let profile = lz4rip_profile(codec).expect("an lz4rip codec");
+    let max_out = lz4rip::block::get_maximum_output_size(data.len());
+    let decompress = |b: &[u8], o: &mut [u8]| app::lz4rip::decompress_into(b, o).unwrap();
+    if profile == app::lz4rip::Profile::Fast {
+        bench_whole(
+            codec,
+            data,
+            name,
+            target_ns,
+            max_out,
+            |d, o| app::lz4rip::compress_into(d, o).unwrap(),
+            decompress,
+        )
+    } else {
+        bench_whole(
+            codec,
+            data,
+            name,
+            target_ns,
+            max_out,
+            |d, o| app::lz4rip::compress_profile_into(profile, d, o).unwrap(),
+            decompress,
+        )
+    }
+}
+
+/// Whole-file one-shot compression with C lz4's HC level 2.
+fn bench_c_lz4_hc(data: &[u8], name: &str, target_ns: u64) -> BenchResult {
+    bench_whole(
+        "C lz4 HC 2",
+        data,
+        name,
+        target_ns,
+        lzzzz::lz4::max_compressed_size(data.len()),
+        |d, o| lzzzz::lz4_hc::compress(d, o, C_LZ4_MID_LEVEL).unwrap(),
+        |b, o| lzzzz::lz4::decompress(b, o).unwrap(),
+    )
 }
 
 fn bench_lz4_flex_upstream(data: &[u8], name: &str, target_ns: u64) -> BenchResult {
@@ -555,10 +622,19 @@ fn save_results_to(subdir: &str, results: &[BenchResult]) {
 const LZ4RIP_CODEC: &str = "lz4rip";
 const LZ4RIP_DICT_CODEC: &str = "lz4rip (dict 2K)";
 
-const CODECS: &[&str] = &["C lz4", "lz4rip", "lz4_flex", "lz4_flex unsafe"];
-
-/// `--ratio` codecs: C lz4's MID mode (HC level 2) and lz4rip's ratio profile.
-const RATIO_CODECS: &[&str] = &["C lz4 HC 2", "lz4rip ratio"];
+/// Whole-file codecs: `lz4rip` is the fast profile; `C lz4 HC 2` is C
+/// lz4's MID mode, the ratio profile's peer.
+const CODECS: &[&str] = &[
+    "C lz4",
+    "C lz4 HC 2",
+    "lz4rip",
+    "lz4rip standard",
+    "lz4rip ratio",
+    "lz4_flex",
+    "lz4_flex unsafe",
+];
+/// lz4rip's three profiles, as codec names.
+const LZ4RIP_PROFILES: &[&str] = &["lz4rip", "lz4rip standard", "lz4rip ratio"];
 const C_LZ4_MID_LEVEL: c_int = 2;
 const DICT_CODECS: &[&str] = &["C lz4 (dict 2K)", "lz4rip (dict 2K)"];
 
@@ -690,7 +766,22 @@ const SWEEP_SIZES: &[usize] = &[
     64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576,
 ];
 
-fn run_sweep(dict: &[u8], inputs: &[(String, Vec<u8>)]) {
+/// `--sweep` codecs: every profile with and without the 2 KiB dictionary,
+/// C lz4 with both, its HC level 2 without one, and lz4_flex without one.
+const SWEEP_CODECS: &[&str] = &[
+    "lz4rip",
+    "lz4rip (dict)",
+    "lz4rip standard",
+    "lz4rip standard (dict)",
+    "lz4rip ratio",
+    "lz4rip ratio (dict)",
+    "C lz4",
+    "C lz4 (dict)",
+    "C lz4 HC 2",
+    "lz4_flex unsafe",
+    "lz4_flex",
+];
+fn run_sweep(only: &[String], dict: &[u8], inputs: &[(String, Vec<u8>)]) {
     let target_ns = 20_000_000u64;
     let mut all_results: Vec<BenchResult> = Vec::new();
 
@@ -701,14 +792,10 @@ fn run_sweep(dict: &[u8], inputs: &[(String, Vec<u8>)]) {
                 continue;
             }
             let name = prefixed_input_name(source_name, size);
-            for codec in [
-                "lz4rip",
-                "lz4rip (dict)",
-                "C lz4",
-                "C lz4 (dict)",
-                "lz4_flex unsafe",
-                "lz4_flex",
-            ] {
+            for codec in SWEEP_CODECS {
+                if !only.is_empty() && !only.iter().any(|o| codec.contains(o.as_str())) {
+                    continue;
+                }
                 let (compress_ns, decompress_ns, blocks) = if codec.contains("dict") {
                     dict_encode_decode(codec, dict, &slices, target_ns)
                 } else {
@@ -835,6 +922,13 @@ fn small_encode(codec: &str, slices: &[&[u8]], target_ns: u64) -> (f64, Vec<Vec<
             unsafe { LZ4_freeStreamHC(stream) };
             result
         }
+        "lz4rip standard" => {
+            let mut compressor =
+                app::lz4rip::Compressor::with_profile(app::lz4rip::Profile::Standard);
+            time_encode(slices, &mut out, target_ns, |d, o| {
+                compressor.compress_into(d, o).unwrap()
+            })
+        }
         "lz4rip ratio" => {
             let mut compressor = app::lz4rip::RatioCompressor::new();
             time_encode(slices, &mut out, target_ns, |d, o| {
@@ -938,7 +1032,8 @@ fn dict_encode_decode(
         });
         (enc, dec, blocks)
     } else {
-        let mut compressor = app::lz4rip::DictCompressor::new(dict);
+        let profile = lz4rip_profile(codec).expect("an lz4rip dict codec");
+        let mut compressor = app::lz4rip::DictCompressor::with_profile(dict, profile);
         let decompressor = app::lz4rip::Decompressor::with_dict(dict);
         let (enc, blocks) = time_encode(slices, &mut out, target_ns, |d, o| {
             compressor.compress_into(d, o).unwrap()
@@ -958,7 +1053,14 @@ fn dict_encode_decode(
 /// of the codec's own output.
 fn run_small(only: &[String], inputs: &[(String, Vec<u8>)]) {
     let target_ns = 20_000_000u64;
-    let codecs = [LZ4RIP_CODEC, "C lz4", "lz4_flex unsafe", "lz4_flex"];
+    let codecs = [
+        LZ4RIP_CODEC,
+        "lz4rip standard",
+        "lz4rip ratio",
+        "C lz4",
+        "lz4_flex unsafe",
+        "lz4_flex",
+    ];
     let mut all_results: Vec<BenchResult> = Vec::new();
 
     for (source_name, source) in inputs {
@@ -1006,7 +1108,14 @@ fn run_small(only: &[String], inputs: &[(String, Vec<u8>)]) {
 }
 
 const STRUCTURED_SIZES: &[usize] = &[256, 512, 1024, 2048, 4096, 8192];
-const STRUCTURED_CODECS: &[&str] = &["C lz4", "lz4rip", "lz4_flex unsafe", "lz4_flex"];
+const STRUCTURED_CODECS: &[&str] = &[
+    "C lz4",
+    "lz4rip",
+    "lz4rip standard",
+    "lz4rip ratio",
+    "lz4_flex unsafe",
+    "lz4_flex",
+];
 
 fn run_structured(only: &[String], inputs: &[(String, Vec<u8>)]) {
     let target_ns = 20_000_000u64;
@@ -1044,47 +1153,14 @@ fn run_structured(only: &[String], inputs: &[(String, Vec<u8>)]) {
     save_results_to("structured", &all_results);
 }
 
-/// `--ratio`: `RATIO_CODECS` on the `--sweep` slice sizes (cache
-/// `ratio/sweep/`), with reused state. Each codec decodes its own output.
-fn run_ratio(only: &[String], inputs: &[(String, Vec<u8>)]) {
-    let target_ns = 20_000_000u64;
-    let codecs: Vec<&str> = RATIO_CODECS
-        .iter()
-        .copied()
-        .filter(|c| only.is_empty() || only.iter().any(|o| c.contains(o.as_str())))
-        .collect();
-    let row = |codec: &str, name: &str, slices: &[&[u8]]| {
-        let (compress_ns, blocks) = small_encode(codec, slices, target_ns);
-        let decompress_ns = small_decode(codec, &blocks, slices, target_ns);
-        let r = per_message(codec, name, slices, &blocks, compress_ns, decompress_ns);
-        eprintln!(
-            "  {codec} x {name} ({} slices): {:.0} ns comp, {:.0} ns decomp",
-            slices.len(),
-            r.compress_ns,
-            r.decompress_ns
-        );
-        r
-    };
-
-    let mut sweep = Vec::new();
-    for &size in SWEEP_SIZES {
-        for (source_name, source) in inputs {
-            let slices = rotating_slices(source, size);
-            if slices.is_empty() {
-                continue;
-            }
-            let name = prefixed_input_name(source_name, size);
-            for &codec in &codecs {
-                sweep.push(row(codec, &name, &slices));
-            }
-        }
-    }
-    save_results_to("ratio/sweep", &sweep);
-}
-
 fn run_structured_dict(only: &[String], inputs: &[(String, Vec<u8>)], dict: &[u8]) {
     let target_ns = 20_000_000u64;
-    let dict_codecs: &[&str] = &["C lz4 (dict 2K)", "lz4rip (dict 2K)"];
+    let dict_codecs: &[&str] = &[
+        "C lz4 (dict 2K)",
+        "lz4rip (dict 2K)",
+        "lz4rip standard (dict 2K)",
+        "lz4rip ratio (dict 2K)",
+    ];
     let mut all_results: Vec<BenchResult> = Vec::new();
 
     for (source_name, source) in inputs {
@@ -1130,7 +1206,6 @@ fn main() {
     let mut structured = false;
     let mut structured_dict = false;
     let mut small = false;
-    let mut ratio = false;
     let mut file_filter: Vec<String> = Vec::new();
     let mut extra_files: Vec<String> = Vec::new();
     let mut i = 1;
@@ -1168,9 +1243,6 @@ fn main() {
             "--small" => {
                 small = true;
             }
-            "--ratio" => {
-                ratio = true;
-            }
             "--files" => {
                 i += 1;
                 if i < args.len() {
@@ -1191,12 +1263,6 @@ fn main() {
     if small {
         let inputs = load_silesia_inputs();
         run_small(&only, &inputs);
-        return;
-    }
-
-    if ratio {
-        let inputs = load_silesia_inputs();
-        run_ratio(&only, &inputs);
         return;
     }
 
@@ -1224,7 +1290,7 @@ fn main() {
                 train_silesia_dict_from_inputs(&inputs)
             }
         };
-        run_sweep(&dict, &inputs);
+        run_sweep(&only, &dict, &inputs);
         return;
     }
 
@@ -1278,13 +1344,14 @@ fn main() {
             }
 
             eprintln!("  {codec} x {name}: benchmarking...");
-            let r = if codec == LZ4RIP_CODEC {
-                bench_lz4rip(&data, name, target_ns)
+            let r = if LZ4RIP_PROFILES.contains(&codec) {
+                bench_lz4rip(codec, &data, name, target_ns)
             } else if codec == LZ4RIP_DICT_CODEC {
                 bench_lz4rip_dict(&data, dict_data.as_ref().unwrap(), name, target_ns)
             } else {
                 match codec {
                     "C lz4" => bench_c_lz4(&data, name, target_ns),
+                    "C lz4 HC 2" => bench_c_lz4_hc(&data, name, target_ns),
                     "lz4_flex" => bench_lz4_flex_upstream(&data, name, target_ns),
                     "lz4_flex unsafe" => bench_lz4_flex_unsafe(&data, name, target_ns),
                     "C lz4 (dict 2K)" => {

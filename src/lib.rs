@@ -102,9 +102,9 @@ pub mod block {
     pub use lz4rip_decode::{Decompressor, decompress, decompress_append};
     #[cfg(feature = "alloc")]
     pub use lz4rip_encode::{
-        Compressor, CompressorN, DictCompressor, DictCompressorN, DictTrainer, RatioCompressor,
-        RatioDictCompressor, compress, compress_append, compress_ratio, compress_ratio_append,
-        compress_ratio_into,
+        Compressor, CompressorN, DictCompressor, DictCompressorN, DictTrainer, Profile,
+        RatioCompressor, RatioDictCompressor, compress, compress_append, compress_ratio,
+        compress_ratio_append, compress_ratio_into,
     };
 }
 
@@ -114,7 +114,7 @@ pub mod frame;
 
 #[cfg(feature = "alloc")]
 pub use block::{
-    compress, compress_append, compress_ratio, compress_ratio_append, compress_ratio_into,
+    Profile, compress, compress_append, compress_ratio, compress_ratio_append, compress_ratio_into,
     decompress, decompress_append,
 };
 pub use block::{

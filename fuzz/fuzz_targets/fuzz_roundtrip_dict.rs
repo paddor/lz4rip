@@ -54,6 +54,13 @@ fuzz_target!(|input: Input| {
     let decompressed = decompressor.decompress(&first, payload.len()).unwrap();
     assert_eq!(payload, decompressed);
 
+    // Standard profile: round-trips, and a second pass writes the same bytes.
+    let mut standard = DictCompressor::with_profile(dict, lz4rip::Profile::Standard);
+    let first = standard.compress(&payload);
+    assert_eq!(standard.compress(&payload), first);
+    let decompressed = decompressor.decompress(&first, payload.len()).unwrap();
+    assert_eq!(payload, decompressed);
+
     // Cross-check: decompress WITHOUT dict should fail or produce wrong output
     // (must not panic either way).
     let _ = lz4rip::block::decompress(&compressed, payload.len());

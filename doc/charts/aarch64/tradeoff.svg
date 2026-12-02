@@ -1,0 +1,217 @@
+<svg viewBox="0 0 850 499" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+<rect x="0" y="0" width="850" height="499" opacity="1" fill="#0D1117" stroke="none"/>
+<text x="425" y="22" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="12.096774193548388" opacity="1" fill="#E6EDF3" font-weight="bold">
+12-file Silesia: Compression Speed vs Ratio (log X, up and right is better)
+</text>
+<text x="425" y="40" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+Debian 13 AArch64 VM, Apple M5
+</text>
+<text x="244" y="85" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="11.290322580645162" opacity="1" fill="#E6EDF3" font-weight="bold">
+Compressible (9 files)
+</text>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="2" points="80,367 408,367 "/>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="1" points="80,107 80,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="80,107 80,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="135,107 135,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="180,107 180,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="219,107 219,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="252,107 252,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="281,107 281,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="307,107 307,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="408,107 408,367 "/>
+<text x="80" y="381" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+400 MB/s
+</text>
+<text x="408" y="381" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+1.5 GB/s
+</text>
+<text x="135" y="381" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+500 MB/s
+</text>
+<text x="307" y="381" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+1 GB/s
+</text>
+<text x="219" y="381" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+700 MB/s
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="80,367 408,367 "/>
+<text x="73" y="367" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+2.0×
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="80,302 408,302 "/>
+<text x="73" y="302" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+2.2×
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="80,237 408,237 "/>
+<text x="73" y="237" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+2.4×
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="80,172 408,172 "/>
+<text x="73" y="172" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+2.6×
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="80,107 408,107 "/>
+<text x="73" y="107" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+2.8×
+</text>
+<text x="244" y="401" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="9.67741935483871" opacity="1" fill="#E6EDF3" font-weight="bold">
+compress throughput
+</text>
+<text x="25" y="237" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3" font-weight="bold" transform="rotate(270, 25, 237)">
+ratio (input / compressed)
+</text>
+<polyline fill="none" opacity="0.5" stroke="#60A5FA" stroke-width="1" points="304,263 142,158 "/>
+<polyline fill="none" opacity="0.5" stroke="#F87171" stroke-width="1" points="334,327 315,268 297,203 "/>
+<circle cx="304" cy="263" r="5" opacity="1" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<circle cx="142" cy="158" r="5" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<circle cx="296" cy="264" r="5" opacity="1" fill="#F59E0B" stroke="none" stroke-width="1"/>
+<circle cx="281" cy="264" r="5" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<circle cx="297" cy="203" r="5" opacity="1" fill="#DC2626" stroke="none" stroke-width="1"/>
+<circle cx="315" cy="268" r="5" opacity="1" fill="#FDB4B4" stroke="none" stroke-width="1"/>
+<circle cx="334" cy="327" r="5" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<text x="296" y="249" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#60A5FA">
+lz4
+</text>
+<text x="150" y="158" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#2563EB">
+lz4 HC 2
+</text>
+<text x="342" y="327" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#F87171">
+lz4rip Fast
+</text>
+<text x="323" y="268" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#FDB4B4">
+lz4rip Standard
+</text>
+<text x="305" y="203" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#DC2626">
+lz4rip Ratio
+</text>
+<text x="193" y="251" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#F59E0B">
+lz4_flex (<tspan fill="#F85149">unsafe</tspan>)
+</text>
+<text x="228" y="264" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#4ADE80">
+lz4_flex
+</text>
+<text x="656" y="85" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="11.290322580645162" opacity="1" fill="#E6EDF3" font-weight="bold">
+Incompressible (3 files)
+</text>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="2" points="493,367 820,367 "/>
+<polyline fill="none" opacity="1" stroke="#30363D" stroke-width="1" points="493,107 493,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="493,107 493,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="529,107 529,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="557,107 557,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="580,107 580,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="600,107 600,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="617,107 617,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="631,107 631,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="645,107 645,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="696,107 696,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="732,107 732,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="784,107 784,367 "/>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="820,107 820,367 "/>
+<text x="493" y="381" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+300 MB/s
+</text>
+<text x="820" y="381" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+4 GB/s
+</text>
+<text x="557" y="381" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+500 MB/s
+</text>
+<text x="645" y="381" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+1 GB/s
+</text>
+<text x="732" y="381" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+2 GB/s
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="493,367 820,367 "/>
+<text x="486" y="367" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+1.15×
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="493,324 820,324 "/>
+<text x="486" y="324" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+1.20×
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="493,280 820,280 "/>
+<text x="486" y="280" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+1.25×
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="493,237 820,237 "/>
+<text x="486" y="237" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+1.30×
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="493,194 820,194 "/>
+<text x="486" y="194" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+1.35×
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="493,150 820,150 "/>
+<text x="486" y="150" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+1.40×
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="493,107 820,107 "/>
+<text x="486" y="107" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+1.45×
+</text>
+<text x="656" y="401" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="9.67741935483871" opacity="1" fill="#E6EDF3" font-weight="bold">
+compress throughput
+</text>
+<text x="438" y="237" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3" font-weight="bold" transform="rotate(270, 438, 237)">
+ratio (input / compressed)
+</text>
+<polyline fill="none" opacity="0.5" stroke="#60A5FA" stroke-width="1" points="683,284 510,173 "/>
+<polyline fill="none" opacity="0.5" stroke="#F87171" stroke-width="1" points="784,328 736,301 655,216 "/>
+<circle cx="683" cy="284" r="5" opacity="1" fill="#60A5FA" stroke="none" stroke-width="1"/>
+<circle cx="510" cy="173" r="5" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
+<circle cx="697" cy="288" r="5" opacity="1" fill="#F59E0B" stroke="none" stroke-width="1"/>
+<circle cx="681" cy="288" r="5" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<circle cx="655" cy="216" r="5" opacity="1" fill="#DC2626" stroke="none" stroke-width="1"/>
+<circle cx="736" cy="301" r="5" opacity="1" fill="#FDB4B4" stroke="none" stroke-width="1"/>
+<circle cx="784" cy="328" r="5" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<text x="658" y="284" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#60A5FA">
+lz4
+</text>
+<text x="518" y="173" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#2563EB">
+lz4 HC 2
+</text>
+<text x="715" y="328" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#F87171">
+lz4rip Fast
+</text>
+<text x="644" y="301" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#FDB4B4">
+lz4rip Standard
+</text>
+<text x="663" y="216" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#DC2626">
+lz4rip Ratio
+</text>
+<text x="705" y="288" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#F59E0B">
+lz4_flex (<tspan fill="#F85149">unsafe</tspan>)
+</text>
+<text x="689" y="275" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#4ADE80">
+lz4_flex
+</text>
+<rect x="80" y="423" width="12" height="12" opacity="1" fill="#60A5FA" stroke="none"/>
+<text x="98" y="429" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+lz4 v1.10.0 (C, <tspan fill="#F85149">unsafe</tspan>)
+</text>
+<rect x="80" y="443" width="12" height="12" opacity="1" fill="#2563EB" stroke="none"/>
+<text x="98" y="449" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+lz4 v1.10.0 HC level 2 (C, <tspan fill="#F85149">unsafe</tspan>)
+</text>
+<rect x="80" y="463" width="12" height="12" opacity="1" fill="#F87171" stroke="none"/>
+<text x="98" y="469" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+lz4rip Fast (safe)
+</text>
+<rect x="310" y="423" width="12" height="12" opacity="1" fill="#FDB4B4" stroke="none"/>
+<text x="328" y="429" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+lz4rip Standard (safe)
+</text>
+<rect x="310" y="443" width="12" height="12" opacity="1" fill="#DC2626" stroke="none"/>
+<text x="328" y="449" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+lz4rip Ratio (safe)
+</text>
+<rect x="310" y="463" width="12" height="12" opacity="1" fill="#F59E0B" stroke="none"/>
+<text x="328" y="469" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+lz4_flex v0.14.2 (<tspan fill="#F85149">unsafe</tspan>)
+</text>
+<rect x="540" y="423" width="12" height="12" opacity="1" fill="#4ADE80" stroke="none"/>
+<text x="558" y="429" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+lz4_flex v0.14.2 (safe)
+</text>
+</svg>

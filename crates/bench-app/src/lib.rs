@@ -12,6 +12,17 @@
 pub mod lz4rip {
     use lz4rip::block::{CompressError, DecompressError};
 
+    pub use lz4rip::block::Profile;
+
+    /// [`Profile::compress_into`].
+    pub fn compress_profile_into(
+        profile: Profile,
+        input: &[u8],
+        output: &mut [u8],
+    ) -> Result<usize, CompressError> {
+        profile.compress_into(input, output)
+    }
+
     /// [`lz4rip::block::compress_into`].
     pub fn compress_into(input: &[u8], output: &mut [u8]) -> Result<usize, CompressError> {
         lz4rip::block::compress_into(input, output)
@@ -30,6 +41,11 @@ pub mod lz4rip {
         /// Create a compressor.
         pub fn new() -> Self {
             Self(lz4rip::block::Compressor::new())
+        }
+
+        /// Create a compressor with `profile`.
+        pub fn with_profile(profile: Profile) -> Self {
+            Self(lz4rip::block::Compressor::with_profile(profile))
         }
 
         /// Compress `input` into `output`.
@@ -70,6 +86,11 @@ pub mod lz4rip {
         /// Create a compressor for `dict`.
         pub fn new(dict: &[u8]) -> Self {
             Self(lz4rip::block::DictCompressor::new(dict))
+        }
+
+        /// Create a compressor for `dict` with `profile`.
+        pub fn with_profile(dict: &[u8], profile: Profile) -> Self {
+            Self(lz4rip::block::DictCompressor::with_profile(dict, profile))
         }
 
         /// Compress `input` into `output`.

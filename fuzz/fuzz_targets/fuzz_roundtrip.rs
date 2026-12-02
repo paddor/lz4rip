@@ -62,6 +62,26 @@ fuzz_target!(|input: Input| {
         }
     }
 
+    // standard profile: one-shot round-trips; a reused compressor over the
+    // same chunks round-trips and appends the same bytes as its twin
+    let standard = lz4rip::Profile::Standard.compress(&payload);
+    assert_eq!(decompress(&standard, payload.len()).unwrap(), payload);
+    let mut appended = Vec::new();
+    lz4rip::Profile::Standard.compress_append(&payload, &mut appended);
+    assert_eq!(appended, standard);
+    let mut std_comp = lz4rip::block::Compressor::with_profile(lz4rip::Profile::Standard);
+    let mut std_twin = lz4rip::block::Compressor::with_profile(lz4rip::Profile::Standard);
+    let mut std_stream = Vec::new();
+    for _ in 0..input.rounds {
+        for c in payload.chunks(input.plain_chunk as usize) {
+            let block = std_comp.compress(c);
+            assert_eq!(decompress(&block, c.len()).unwrap(), c);
+            let start = std_stream.len();
+            assert_eq!(std_twin.compress_append(c, &mut std_stream), block.len());
+            assert_eq!(&std_stream[start..], &block[..]);
+        }
+    }
+
     // One plain compressor over many chunks: whether a chunk reuses the
     // table depends on its size and on how well earlier chunks compressed.
     // A twin appending into one `Vec` writes the same bytes.

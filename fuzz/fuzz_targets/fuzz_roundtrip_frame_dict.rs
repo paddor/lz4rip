@@ -49,19 +49,21 @@ fuzz_target!(|input: Input| {
     dec.read_to_end(&mut decompressed).unwrap();
     assert_eq!(data, decompressed);
 
-    // Ratio profile, linked blocks: must round-trip.
+    // Standard and ratio profiles, linked blocks: must round-trip.
     let info = lz4rip::frame::FrameInfo::new().block_mode(lz4rip::frame::BlockMode::Linked);
-    let mut enc = FrameEncoder::with_dictionary(Vec::new(), dict, dict_id, Some(info))
-        .unwrap()
-        .ratio_profile();
-    for chunk in data.chunks(chunk_size) {
-        enc.write_all(chunk).unwrap();
+    for profile in [lz4rip::Profile::Standard, lz4rip::Profile::Ratio] {
+        let mut enc = FrameEncoder::with_dictionary(Vec::new(), dict, dict_id, Some(info))
+            .unwrap()
+            .profile(profile);
+        for chunk in data.chunks(chunk_size) {
+            enc.write_all(chunk).unwrap();
+        }
+        let linked = enc.finish().unwrap();
+        let mut dec = FrameDecoder::with_dictionary(&*linked, dict, dict_id);
+        let mut out = Vec::new();
+        dec.read_to_end(&mut out).unwrap();
+        assert_eq!(data, out);
     }
-    let ratio = enc.finish().unwrap();
-    let mut dec = FrameDecoder::with_dictionary(&*ratio, dict, dict_id);
-    let mut out = Vec::new();
-    dec.read_to_end(&mut out).unwrap();
-    assert_eq!(data, out);
 
     // Decompress with wrong dict: must not panic.
     let wrong_dict: Vec<u8> = dict.iter().map(|b| b.wrapping_add(1)).collect();

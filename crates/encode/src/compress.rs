@@ -22,6 +22,7 @@ use alloc::vec::Vec;
 
 pub(crate) use crate::hashtable::HashTableU32;
 pub(crate) use crate::hashtable::HashTableU32U16;
+use crate::hashtable::InlineTableU32U16;
 pub use crate::hashtable::{DEFAULT_DICT_ENTRIES, DEFAULT_NODICT_ENTRIES, MIN_ENTRIES};
 
 /// Inputs up to this size reuse the no-dict hash table across calls (epoch-based
@@ -45,7 +46,37 @@ const EPOCH_COMPRESSIBLE_THRESHOLD: usize = 512;
 /// C lz4 uses 6; see DESIGN.md for tradeoff analysis.
 /// Keep this constant even for small blocks: denser search costs substantially
 /// more CPU on rotating messages, especially at 1-2 KiB.
-const INCREASE_STEPSIZE_BITSHIFT: usize = 3;
+pub(crate) const INCREASE_STEPSIZE_BITSHIFT: usize = 3;
+
+/// Standard profile skip shift from 64 KiB of input: one step more every 16
+/// misses, between the default's 8 and lz4_flex's 32. See DESIGN.md
+/// "Standard profile".
+#[cfg(feature = "alloc")]
+pub(crate) const STANDARD_SKIP: usize = 4;
+
+/// Standard profile skip shift below 64 KiB, lz4_flex's, with its 4-byte
+/// hash: there it writes lz4_flex's bytes. Shift 4 made 256 B-16 KiB
+/// slices 1-3% larger.
+#[cfg(feature = "alloc")]
+pub(crate) const STANDARD_SMALL_SKIP: usize = 5;
+
+/// Standard profile: [`Compressor`](crate::Compressor) inputs up to this
+/// size reuse its small table across calls instead of clearing it.
+#[cfg(feature = "alloc")]
+const STANDARD_EPOCH_THRESHOLD: usize = 256;
+
+/// Standard profile table below 64 KiB, lz4_flex's: 4K `u16` entries, 4-byte
+/// hash.
+#[cfg(feature = "alloc")]
+pub(crate) type StandardSmallTable = HashTableU32U16<4096, true>;
+
+/// Standard profile table entries from 64 KiB of input (16 KB as `u32`),
+/// as lz4_flex's. Below 64 KiB it uses the default `u16` table, which has as
+/// many entries.
+pub(crate) const STANDARD_ENTRIES: usize = 4 * 1024;
+
+/// Standard profile table for inputs from 64 KiB and for frame blocks.
+pub type StandardTable = HashTableU32<STANDARD_ENTRIES>;
 
 /// Inputs up to this size use the dict table read-only: no main table, no
 /// writes. This saves probes and writes but cannot match within the input.
@@ -1014,6 +1045,31 @@ pub(crate) fn compress_into_sink_with_table_inner<
     )
 }
 
+/// [`compress_into_sink_with_table_inner`] with the standard profile and a
+/// [`StandardTable`].
+#[cfg(feature = "alloc")]
+pub(crate) fn compress_standard_into_sink_with_table_inner<
+    const USE_DICT: bool,
+    const HAS_OFFSET: bool,
+    S: Sink,
+>(
+    input: &[u8],
+    input_pos: usize,
+    output: &mut S,
+    table: &mut StandardTable,
+    ext_dict: &[u8],
+    input_stream_offset: usize,
+) -> Result<usize, CompressError> {
+    compress_core::<_, USE_DICT, HAS_OFFSET, false, false, STANDARD_SKIP, false, _>(
+        input,
+        input_pos,
+        output,
+        table,
+        ext_dict,
+        input_stream_offset,
+    )
+}
+
 /// Seed a caller-owned `HashTableU32` from uncompressed input bytes.
 ///
 /// This is cross-crate plumbing for the frame encoder. Dictionary-compressed
@@ -1033,9 +1089,9 @@ pub fn seed_table_with_input<const N: usize>(
     }
 }
 
-/// Dual-table compression for `CompressorRef::with_dict`.
+/// Dual-table compression for `DictCompressorRef`, skip shift `SKIP`.
 #[inline(never)]
-fn compress_with_dict_table<T: HashTable, S: Out>(
+fn compress_with_dict_table<T: HashTable, const SKIP: usize, S: Out>(
     input: &[u8],
     output: &mut S,
     table: &mut T,
@@ -1096,10 +1152,10 @@ fn compress_with_dict_table<T: HashTable, S: Out>(
         let mut candidate;
         let candidate_source;
         let offset;
-        let mut non_match_count = 1 << INCREASE_STEPSIZE_BITSHIFT;
+        let mut non_match_count = 1 << SKIP;
 
         loop {
-            let step = non_match_count >> INCREASE_STEPSIZE_BITSHIFT;
+            let step = non_match_count >> SKIP;
             non_match_count += 1;
             let next_cur = cur + step;
 
@@ -1322,22 +1378,51 @@ pub fn compress_into_sink_with_dict<const USE_DICT: bool>(
 }
 
 /// [`compress_into_sink_with_dict`] into any [`Out`].
+#[inline]
 pub(crate) fn compress_with_dict_out<const USE_DICT: bool, S: Out>(
+    input: &[u8],
+    output: &mut S,
+    dict_data: &[u8],
+) -> Result<usize, CompressError> {
+    compress_with_dict_out_as::<
+        USE_DICT,
+        INCREASE_STEPSIZE_BITSHIFT,
+        false,
+        INCREASE_STEPSIZE_BITSHIFT,
+        DEFAULT_NODICT_ENTRIES,
+        S,
+    >(input, output, dict_data)
+}
+
+/// One-shot compression for the default and standard profiles. Below 64 KiB
+/// of dict + input: a 4K-entry `u16` table on the stack, hashing 4 bytes if
+/// `SMALL_H4`, skip shift `SMALL_SKIP`. From 64 KiB: a `LARGE`-entry `u32`
+/// table, skip shift `LARGE_SKIP`.
+pub(crate) fn compress_with_dict_out_as<
+    const USE_DICT: bool,
+    const SMALL_SKIP: usize,
+    const SMALL_H4: bool,
+    const LARGE_SKIP: usize,
+    const LARGE: usize,
+    S: Out,
+>(
     input: &[u8],
     output: &mut S,
     mut dict_data: &[u8],
 ) -> Result<usize, CompressError> {
     if USE_DICT && dict_data.len() < MINMATCH {
-        return compress_with_dict_out::<false, S>(input, output, b"");
+        return compress_with_dict_out_as::<false, SMALL_SKIP, SMALL_H4, LARGE_SKIP, LARGE, S>(
+            input, output, b"",
+        );
     }
-    // NOTE: a one-shot call makes its table per call (8 KB here, up to 64 KB
-    // with the ratio profile). Kept: the reusable compressors
-    // (`CompressorRef`, `DictCompressorRef`, `RatioCompressor`) are for loops.
+    // NOTE: a one-shot call makes its table per call (8-16 KB here, up to
+    // 64 KB with the ratio profile). Kept: the reusable compressors
+    // (`CompressorRef`, `Compressor`, `DictCompressor`) are for loops.
     if dict_data.len() + input.len() < u16::MAX as usize {
-        let mut dict: HashTableU32U16 = HashTableU32U16::new();
+        let mut dict = InlineTableU32U16::<DEFAULT_DICT_ENTRIES, SMALL_H4>::new();
         init_dict(&mut dict, &mut dict_data);
         output.drive(|output| {
-            compress_internal::<_, USE_DICT, USE_DICT, false, true, _>(
+            compress_core::<_, USE_DICT, USE_DICT, false, true, SMALL_SKIP, false, _>(
                 input,
                 0,
                 output,
@@ -1347,10 +1432,10 @@ pub(crate) fn compress_with_dict_out<const USE_DICT: bool, S: Out>(
             )
         })
     } else {
-        let mut dict: HashTableU32 = HashTableU32::new();
+        let mut dict = HashTableU32::<LARGE>::new();
         init_dict(&mut dict, &mut dict_data);
         output.drive(|output| {
-            compress_internal::<_, USE_DICT, USE_DICT, false, false, _>(
+            compress_core::<_, USE_DICT, USE_DICT, false, false, LARGE_SKIP, false, _>(
                 input,
                 0,
                 output,
@@ -1360,6 +1445,24 @@ pub(crate) fn compress_with_dict_out<const USE_DICT: bool, S: Out>(
             )
         })
     }
+}
+
+/// [`compress_into_sink_with_dict`] with the standard profile.
+#[cfg(feature = "alloc")]
+#[inline]
+pub fn compress_standard_into_sink_with_dict<const USE_DICT: bool>(
+    input: &[u8],
+    output: &mut impl Sink,
+    dict_data: &[u8],
+) -> Result<usize, CompressError> {
+    compress_with_dict_out_as::<
+        USE_DICT,
+        STANDARD_SMALL_SKIP,
+        true,
+        STANDARD_SKIP,
+        STANDARD_ENTRIES,
+        _,
+    >(input, output, dict_data)
 }
 
 /// [`compress_into_sink_with_dict`] with the ratio profile.
@@ -1388,7 +1491,7 @@ pub(crate) fn compress_ratio_with_dict_out<const USE_DICT: bool, S: Out>(
     }
     let span = dict_data.len() + input.len();
     if span <= RATIO_SMALL_LIMIT {
-        let mut table = RatioSmallTable::new();
+        let mut table = InlineTableU32U16::<4096, true>::new();
         if !USE_DICT && input.len() <= RATIO_EPOCH_THRESHOLD {
             // The loop `RatioCompressor` runs, for the same output.
             return compress_ratio_epoch(&mut table, 1, input, output);
@@ -1464,8 +1567,8 @@ pub(crate) fn compress_ratio_into_sink_with_table_inner<
 /// table or earlier calls, fail the `input_pos < next_cur` test. A reused
 /// table gives the same output as a fresh one.
 #[cfg(feature = "alloc")]
-fn compress_ratio_epoch<S: Out>(
-    table: &mut RatioSmallTable,
+fn compress_ratio_epoch<T: HashTable, S: Out>(
+    table: &mut T,
     offset: usize,
     input: &[u8],
     output: &mut S,
@@ -1529,6 +1632,101 @@ pub(crate) fn compress_ratio_tables<S: Out>(
         } else {
             output.drive(|output| {
                 compress_core::<_, false, false, false, false, RATIO_SKIP, true, _>(
+                    input, 0, output, large, b"", 0,
+                )
+            })
+        }
+    }
+}
+
+/// The standard profile's tables in a [`Compressor`](crate::Compressor),
+/// each made by the first input that needs it: the 8 KB `u16` table below
+/// 64 KiB, the 16 KB `u32` table from 64 KiB. A compressor for small
+/// messages never makes the large one, and one for large chunks never makes
+/// the small one.
+#[cfg(feature = "alloc")]
+#[derive(Debug)]
+pub(crate) struct StandardTables {
+    small: Option<StandardSmallTable>,
+    /// Where the next small input's positions start in `small`.
+    small_offset: usize,
+    large: Option<StandardTable>,
+}
+
+#[cfg(feature = "alloc")]
+impl StandardTables {
+    pub(crate) const fn new() -> Self {
+        StandardTables {
+            small: None,
+            small_offset: 1,
+            large: None,
+        }
+    }
+
+    /// Bytes of the tables made so far.
+    pub(crate) fn heap_size(&self) -> usize {
+        self.small.as_ref().map_or(0, StandardSmallTable::heap_size)
+            + self.large.as_ref().map_or(0, StandardTable::heap_size)
+    }
+
+    /// Compress `input` into `output`. Not inlined into the compressor's
+    /// dispatch, which then stays a jump for the fast profile.
+    #[inline(never)]
+    pub(crate) fn compress_into(
+        &mut self,
+        input: &[u8],
+        output: &mut [u8],
+    ) -> Result<usize, CompressError> {
+        self.compress(input, &mut SliceSink::new(output, 0))
+    }
+
+    /// Compress `input` and append it to `output`. Not inlined, as
+    /// [`compress_into`](Self::compress_into).
+    #[inline(never)]
+    pub(crate) fn compress_append(&mut self, input: &[u8], output: &mut Vec<u8>) -> usize {
+        self.compress(input, &mut VecSink::new(output, input))
+            .unwrap()
+    }
+
+    #[inline]
+    fn compress<S: Out>(&mut self, input: &[u8], output: &mut S) -> Result<usize, CompressError> {
+        if input.len() < u16::MAX as usize {
+            let small = self.small.get_or_insert_with(StandardSmallTable::new);
+            if input.len() <= STANDARD_EPOCH_THRESHOLD {
+                // Reuse `small` instead of clearing it (8 KB) per call: each
+                // call stores its positions above the last call's. Clear only
+                // when `u16` positions would wrap.
+                if self.small_offset + input.len() > u16::MAX as usize {
+                    small.clear();
+                    self.small_offset = 1;
+                }
+                let offset = self.small_offset;
+                self.small_offset += input.len();
+                return output.drive(|output| {
+                    compress_core::<_, false, true, false, true, STANDARD_SMALL_SKIP, false, _>(
+                        input, 0, output, small, b"", offset,
+                    )
+                });
+            }
+            small.clear();
+            // Positions from 0 to `input.len()` are in `small` now.
+            self.small_offset = input.len();
+            output.drive(|output| {
+                compress_core::<_, false, false, false, true, STANDARD_SMALL_SKIP, false, _>(
+                    input, 0, output, small, b"", 0,
+                )
+            })
+        } else {
+            // A new table is clear already.
+            let large = match &mut self.large {
+                Some(table) => {
+                    table.clear();
+                    table
+                }
+                None => self.large.insert(StandardTable::new()),
+            };
+            output.drive(|output| {
+                compress_core::<_, false, false, false, false, STANDARD_SKIP, false, _>(
                     input, 0, output, large, b"", 0,
                 )
             })
@@ -1686,9 +1884,98 @@ pub fn compress_ratio_append(input: &[u8], output: &mut Vec<u8>) -> usize {
     compress_ratio_with_dict_out::<false, _>(input, &mut VecSink::new(output, input), b"").unwrap()
 }
 
+/// How a compressor trades speed for output size.
+///
+/// Every profile writes the same LZ4 block format, so the decoder needs no
+/// setting. Pass a profile to
+/// [`Compressor::with_profile`](crate::Compressor::with_profile),
+/// [`DictCompressor::with_profile`](crate::DictCompressor::with_profile) or a
+/// frame encoder, or call its one-shot methods:
+///
+/// ```
+/// use lz4rip_encode::Profile;
+///
+/// let input = b"hello world, hello world, hello world!";
+/// let mut out = Vec::new();
+/// Profile::Standard.compress_append(input, &mut out);
+/// ```
+///
+/// On the Silesia corpus (x86, one core), [`Fast`](Self::Fast) writes 7%
+/// more than [`Standard`](Self::Standard) and compresses 13% faster, twice
+/// as fast on data that barely compresses. [`Ratio`](Self::Ratio) writes
+/// less than C lz4 and lz4_flex, more slowly.
+#[cfg(feature = "alloc")]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Profile {
+    /// The default. Skips non-matching input soonest: fastest, on
+    /// incompressible data most of all.
+    #[default]
+    Fast,
+    /// About the output size of C lz4's default and lz4_flex (0.7% more on
+    /// Silesia), compressed faster than either, and fast on data that
+    /// barely compresses. For data that is stored.
+    Standard,
+    /// Smaller output than C lz4's default, more slowly, for formats that
+    /// must stay LZ4. See [`compress_ratio_into`].
+    Ratio,
+}
+
+#[cfg(feature = "alloc")]
+// The methods are `#[inline]`, as the free functions: compiled in this crate,
+// the fast arm made it export the fast loops, and every caller then linked to
+// those instead of its own copies (rustc shares `#[inline(never)]` generics),
+// which cost a kept `Compressor` 3.5% on 64 B inputs.
+impl Profile {
+    /// Compress all bytes of `input` into `output` with this profile.
+    ///
+    /// `output` must be at least [`get_maximum_output_size`]`(input.len())`
+    /// bytes. Returns the number of bytes written.
+    #[inline]
+    pub fn compress_into(self, input: &[u8], output: &mut [u8]) -> Result<usize, CompressError> {
+        let sink = &mut SliceSink::new(output, 0);
+        match self {
+            Profile::Fast => compress_into_sink_with_dict::<false>(input, sink, b""),
+            Profile::Standard => compress_standard_into_sink_with_dict::<false>(input, sink, b""),
+            Profile::Ratio => compress_ratio_into_sink_with_dict::<false>(input, sink, b""),
+        }
+    }
+
+    /// Compress all bytes of `input` with this profile.
+    #[must_use]
+    #[inline]
+    pub fn compress(self, input: &[u8]) -> Vec<u8> {
+        let max = get_maximum_output_size(input.len());
+        let mut compressed = vec![0u8; max];
+        let len = self.compress_into(input, &mut compressed).unwrap();
+        finish_vec(compressed, max, len)
+    }
+
+    /// Compress all bytes of `input` with this profile and append them to
+    /// `output`. Returns the number of bytes appended. See [`compress_append`]
+    /// for how `output` grows.
+    #[inline]
+    pub fn compress_append(self, input: &[u8], output: &mut Vec<u8>) -> usize {
+        let sink = &mut VecSink::new(output, input);
+        match self {
+            Profile::Fast => compress_with_dict_out::<false, _>(input, sink, b""),
+            Profile::Standard => compress_with_dict_out_as::<
+                false,
+                STANDARD_SMALL_SKIP,
+                true,
+                STANDARD_SKIP,
+                STANDARD_ENTRIES,
+                _,
+            >(input, sink, b""),
+            Profile::Ratio => compress_ratio_with_dict_out::<false, _>(input, sink, b""),
+        }
+        .unwrap()
+    }
+}
+
 /// A reusable no-dict block compressor with `N` hash-table entries.
 ///
-/// [`CompressorRef`] is the standard-sized alias (8 KB table). Use this generic
+/// [`CompressorRef`] is the default-sized alias (8 KB table). Use this generic
 /// form to pick a smaller table for memory-constrained (e.g. embedded) targets,
 /// e.g. `CompressorRefN::<512>::new()` for a 2 KB table. `N` must be a power of
 /// two (checked at compile time).
@@ -1712,7 +1999,7 @@ pub struct CompressorRefN<const N: usize = DEFAULT_NODICT_ENTRIES> {
     compressible: bool,
 }
 
-/// A reusable no-dict block compressor with the standard 8 KB hash table.
+/// A reusable no-dict block compressor with the default 8 KB hash table.
 pub type CompressorRef = CompressorRefN<DEFAULT_NODICT_ENTRIES>;
 
 impl<const N: usize> fmt::Debug for CompressorRefN<N> {
@@ -1781,7 +2068,7 @@ impl<const N: usize> CompressorRefN<N> {
 
 /// A reusable dict block compressor (borrowing) with `N` entries per table.
 ///
-/// [`DictCompressorRef`] is the standard-sized alias (two 8 KB tables). Use this
+/// [`DictCompressorRef`] is the default-sized alias (two 8 KB tables). Use this
 /// generic form to pick smaller tables for memory-constrained targets, e.g.
 /// `DictCompressorRefN::<1024>::new(dict)` for two 2 KB tables. `N` must be a
 /// power of two (checked at compile time).
@@ -1807,7 +2094,7 @@ pub struct DictCompressorRefN<'a, const N: usize = DEFAULT_DICT_ENTRIES> {
     dict: &'a [u8],
 }
 
-/// A reusable dict block compressor (borrowing) with the standard 8 KB tables.
+/// A reusable dict block compressor (borrowing) with the default 8 KB tables.
 pub type DictCompressorRef<'a> = DictCompressorRefN<'a, DEFAULT_DICT_ENTRIES>;
 
 impl<const N: usize> fmt::Debug for DictCompressorRefN<'_, N> {
@@ -1890,6 +2177,7 @@ impl<'a, const N: usize> DictCompressorRefN<'a, N> {
 /// Compress `input` using the dict main + pristine tables. Shared by
 /// [`CompressorRef::compress_into`] and the owning [`Compressor`] so the dict
 /// branch logic lives in one place regardless of how the tables are stored.
+#[inline]
 pub(crate) fn compress_dict_tables<const N: usize, S: Out>(
     table: &mut HashTableU32U16<N>,
     pristine: &mut HashTableU32U16<N>,
@@ -1898,9 +2186,31 @@ pub(crate) fn compress_dict_tables<const N: usize, S: Out>(
     input: &[u8],
     output: &mut S,
 ) -> Result<usize, CompressError> {
+    compress_dict_tables_as::<N, false, INCREASE_STEPSIZE_BITSHIFT, INCREASE_STEPSIZE_BITSHIFT, S>(
+        table, pristine, main_base, dict, input, output,
+    )
+}
+
+/// [`compress_dict_tables`] with tables hashing 4 bytes if `H4`, skip shift
+/// `SMALL_SKIP` below 64 KiB of dict + input and `LARGE_SKIP` from 64 KiB.
+#[inline]
+pub(crate) fn compress_dict_tables_as<
+    const N: usize,
+    const H4: bool,
+    const SMALL_SKIP: usize,
+    const LARGE_SKIP: usize,
+    S: Out,
+>(
+    table: &mut HashTableU32U16<N, H4>,
+    pristine: &mut HashTableU32U16<N, H4>,
+    main_base: &mut usize,
+    dict: &[u8],
+    input: &[u8],
+    output: &mut S,
+) -> Result<usize, CompressError> {
     if input.len() <= DICT_READONLY_LIMIT && dict.len() + input.len() < u16::MAX as usize {
         output.drive(|output| {
-            compress_internal::<_, true, true, true, true, _>(
+            compress_core::<_, true, true, true, true, SMALL_SKIP, false, _>(
                 input,
                 0,
                 output,
@@ -1921,18 +2231,26 @@ pub(crate) fn compress_dict_tables<const N: usize, S: Out>(
         let base = *main_base;
         *main_base += input.len();
         output.drive(|output| {
-            compress_with_dict_table(input, output, table, pristine, dict, dict.len(), base)
+            compress_with_dict_table::<_, SMALL_SKIP, _>(
+                input,
+                output,
+                table,
+                pristine,
+                dict,
+                dict.len(),
+                base,
+            )
         })
     } else {
         // dict + input >= 64 KB: positions overflow u16, so use a u32 table sized
         // to this compressor's `N` (honors the const-generic knob instead of
-        // allocating a standard 8 KB table). NOTE: it is made per call, under
+        // allocating a default 8 KB table). NOTE: it is made per call, under
         // 0.5% of a call this size, so it is not kept across calls.
         let mut u32_table = HashTableU32::<N>::new();
         let mut dict_data = dict;
         init_dict(&mut u32_table, &mut dict_data);
         output.drive(|output| {
-            compress_internal::<_, true, true, false, false, _>(
+            compress_core::<_, true, true, false, false, LARGE_SKIP, false, _>(
                 input,
                 0,
                 output,
@@ -1948,7 +2266,26 @@ pub(crate) fn compress_dict_tables<const N: usize, S: Out>(
 /// Shared by [`CompressorRef::compress_into`] and the owning [`Compressor`].
 /// `compressible` records whether the last input above
 /// `EPOCH_COMPRESSIBLE_THRESHOLD` compressed.
+#[inline]
 pub(crate) fn compress_plain_table<const N: usize, S: Out>(
+    table: &mut HashTableU32<N>,
+    stream_offset: &mut usize,
+    compressible: &mut bool,
+    input: &[u8],
+    output: &mut S,
+) -> Result<usize, CompressError> {
+    compress_plain_table_as::<N, INCREASE_STEPSIZE_BITSHIFT, S>(
+        table,
+        stream_offset,
+        compressible,
+        input,
+        output,
+    )
+}
+
+/// [`compress_plain_table`] with skip shift `SKIP`.
+#[inline]
+pub(crate) fn compress_plain_table_as<const N: usize, const SKIP: usize, S: Out>(
     table: &mut HashTableU32<N>,
     stream_offset: &mut usize,
     compressible: &mut bool,
@@ -1961,7 +2298,8 @@ pub(crate) fn compress_plain_table<const N: usize, S: Out>(
     } else {
         EPOCH_THRESHOLD
     };
-    let result = compress_plain_table_with(table, stream_offset, reuse_limit, input, output);
+    let result =
+        compress_plain_table_with::<N, SKIP, S>(table, stream_offset, reuse_limit, input, output);
     if len > EPOCH_COMPRESSIBLE_THRESHOLD
         && let Ok(n) = result
     {
@@ -1972,7 +2310,7 @@ pub(crate) fn compress_plain_table<const N: usize, S: Out>(
 
 /// [`compress_plain_table`] reusing the table for inputs up to `reuse_limit`.
 #[inline]
-fn compress_plain_table_with<const N: usize, S: Out>(
+fn compress_plain_table_with<const N: usize, const SKIP: usize, S: Out>(
     table: &mut HashTableU32<N>,
     stream_offset: &mut usize,
     reuse_limit: usize,
@@ -1984,17 +2322,21 @@ fn compress_plain_table_with<const N: usize, S: Out>(
         // Epoch reuse: inputs up to `reuse_limit`, and entries from
         // earlier calls fail the `input_pos < next_cur` test.
         output.drive(|output| {
-            compress_internal::<_, false, true, false, true, _>(
+            compress_core::<_, false, true, false, true, SKIP, false, _>(
                 input, 0, output, table, b"", offset,
             )
         })
     } else if input.len() <= MAX_DISTANCE + 1 {
         output.drive(|output| {
-            compress_internal::<_, false, false, false, true, _>(input, 0, output, table, b"", 0)
+            compress_core::<_, false, false, false, true, SKIP, false, _>(
+                input, 0, output, table, b"", 0,
+            )
         })
     } else {
         output.drive(|output| {
-            compress_internal::<_, false, false, false, false, _>(input, 0, output, table, b"", 0)
+            compress_core::<_, false, false, false, false, SKIP, false, _>(
+                input, 0, output, table, b"", 0,
+            )
         })
     }
 }

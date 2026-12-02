@@ -7,9 +7,10 @@ use twox_hash::XxHash32;
 
 use lz4rip_core::{CompressError, Sink, SliceSink, WINDOW_SIZE};
 use lz4rip_encode::{
-    HashTableU32, RatioTable, compress_into_sink_with_dict, compress_into_sink_with_table,
-    compress_ratio_into_sink_with_dict, compress_ratio_into_sink_with_table,
-    get_maximum_output_size, seed_table_with_input,
+    HashTableU32, Profile, RatioTable, StandardTable, compress_into_sink_with_dict,
+    compress_into_sink_with_table, compress_ratio_into_sink_with_dict,
+    compress_ratio_into_sink_with_table, compress_standard_into_sink_with_dict,
+    compress_standard_into_sink_with_table, get_maximum_output_size, seed_table_with_input,
 };
 
 use super::Error;
@@ -33,8 +34,8 @@ fn vec_sink_for_compression(
 /// before copying its final literal run (see [`Sink::STOP_IF_NOT_SMALLER`]).
 /// On incompressible input that run is the whole block. Only for blocks that
 /// compress from position 0 of their input: independent ones and a frame's
-/// first block, in the default profile: in the ratio profile it made
-/// compressible blocks 2-6% slower (numaflow, fat LTO), so those keep
+/// first block, in the fast and standard profiles: in the ratio profile it
+/// made compressible blocks 2-6% slower (numaflow, fat LTO), so those keep
 /// `SliceSink`.
 struct BlockSink<'a>(SliceSink<'a>);
 
@@ -77,27 +78,29 @@ impl Sink for BlockSink<'_> {
     }
 }
 
-/// The encoder's hash table for blocks that need one (see `write_block`):
-/// default or ratio profile.
+/// The encoder's hash table for blocks that need one (see `write_block`),
+/// per profile.
 enum CompressionTable {
     Fast(HashTableU32),
+    Standard(StandardTable),
     Ratio(RatioTable),
 }
 
 impl CompressionTable {
     /// NOTE: with the ratio profile, a frame's second block makes a 64 KB
     /// table. Kept: it serves every later block of the frame.
-    fn new(ratio: bool) -> Self {
-        if ratio {
-            Self::Ratio(RatioTable::new())
-        } else {
-            Self::Fast(HashTableU32::new())
+    fn new(profile: Profile) -> Self {
+        match profile {
+            Profile::Ratio => Self::Ratio(RatioTable::new()),
+            Profile::Standard => Self::Standard(StandardTable::new()),
+            _ => Self::Fast(HashTableU32::new()),
         }
     }
 
     fn clear(&mut self) {
         match self {
             Self::Fast(t) => t.clear(),
+            Self::Standard(t) => t.clear(),
             Self::Ratio(t) => t.clear(),
         }
     }
@@ -105,6 +108,7 @@ impl CompressionTable {
     fn reposition(&mut self, offset: u32) {
         match self {
             Self::Fast(t) => t.reposition(offset),
+            Self::Standard(t) => t.reposition(offset),
             Self::Ratio(t) => t.reposition(offset),
         }
     }
@@ -112,6 +116,7 @@ impl CompressionTable {
     fn seed(&mut self, input: &[u8], input_stream_offset: usize) {
         match self {
             Self::Fast(t) => seed_table_with_input(t, input, input_stream_offset),
+            Self::Standard(t) => seed_table_with_input(t, input, input_stream_offset),
             Self::Ratio(t) => seed_table_with_input(t, input, input_stream_offset),
         }
     }
@@ -169,7 +174,7 @@ pub struct FrameEncoder<W: io::Write> {
     ext_dict_offset: usize,
     ext_dict_len: usize,
     src_stream_offset: usize,
-    ratio: bool,
+    profile: Profile,
     w: W,
     content_hasher: XxHash32,
     content_len: u64,
@@ -235,7 +240,7 @@ impl<W: io::Write> FrameEncoder<W> {
             src: Vec::new(),
             w: wtr,
             compression_table: None,
-            ratio: false,
+            profile: Profile::Fast,
             content_hasher: XxHash32::with_seed(0),
             content_len: 0,
             dst: Vec::new(),
@@ -275,14 +280,32 @@ impl<W: io::Write> FrameEncoder<W> {
         Ok(enc)
     }
 
-    /// Compress with the ratio profile: smaller output, slower compression.
-    /// A frame's first block, when independent and under 64 KiB, compresses
-    /// as [`compress_ratio_into`](crate::block::compress_ratio_into) does.
-    /// Other blocks compress as it compresses inputs over 4 KiB. Decoding is
-    /// unchanged.
+    /// Compress with `profile` (default [`Profile::Fast`]). A frame's first
+    /// block, when independent and under 64 KiB, compresses as
+    /// [`Profile::compress_into`](crate::block::Profile::compress_into) does.
+    /// Other blocks compress as it compresses inputs from 64 KiB, the ratio
+    /// profile as it compresses inputs over 4 KiB. Decoding is unchanged.
     ///
     /// Call it before the first write. Called later, it applies from the next
     /// block, which then finds no matches in earlier blocks.
+    ///
+    /// ```
+    /// use std::io::Write;
+    /// use lz4rip::{Profile, frame::FrameEncoder};
+    ///
+    /// let mut enc = FrameEncoder::new(Vec::new()).profile(Profile::Standard);
+    /// enc.write_all(b"Hello, world! Hello, world!").unwrap();
+    /// let compressed = enc.finish().unwrap();
+    /// ```
+    #[must_use]
+    pub fn profile(mut self, profile: Profile) -> Self {
+        self.profile = profile;
+        self.compression_table = None;
+        self
+    }
+
+    /// Compress with the ratio profile: smaller output, slower compression.
+    /// The same as [`profile`](Self::profile)`(Profile::Ratio)`.
     ///
     /// ```
     /// use std::io::Write;
@@ -291,10 +314,8 @@ impl<W: io::Write> FrameEncoder<W> {
     /// let compressed = enc.finish().unwrap();
     /// ```
     #[must_use]
-    pub fn ratio_profile(mut self) -> Self {
-        self.ratio = true;
-        self.compression_table = None;
-        self
+    pub fn ratio_profile(self) -> Self {
+        self.profile(Profile::Ratio)
     }
 
     /// The frame information used by this Encoder.
@@ -430,10 +451,16 @@ impl<W: io::Write> FrameEncoder<W> {
         let independent = self.frame_info.block_mode == BlockMode::Independent;
         let compress_result = if !self.dict.is_empty() && (independent || first_frame_block) {
             debug_assert_eq!(self.ext_dict_len, 0);
-            if self.ratio {
-                compress_ratio_into_sink_with_dict::<true>(src, &mut { sink }, &self.dict)
-            } else {
-                compress_into_sink_with_dict::<true>(src, &mut BlockSink(sink), &self.dict)
+            match self.profile {
+                Profile::Ratio => {
+                    compress_ratio_into_sink_with_dict::<true>(src, &mut { sink }, &self.dict)
+                }
+                Profile::Standard => compress_standard_into_sink_with_dict::<true>(
+                    src,
+                    &mut BlockSink(sink),
+                    &self.dict,
+                ),
+                _ => compress_into_sink_with_dict::<true>(src, &mut BlockSink(sink), &self.dict),
             }
         } else if independent
             && first_frame_block
@@ -445,38 +472,52 @@ impl<W: io::Write> FrameEncoder<W> {
             // more matches, and a frame of one block allocates no table of
             // its own. Later blocks share one table, which they need not
             // clear.
-            if self.ratio {
-                compress_ratio_into_sink_with_dict::<false>(src, &mut { sink }, b"")
-            } else {
-                compress_into_sink_with_dict::<false>(src, &mut BlockSink(sink), b"")
+            match self.profile {
+                Profile::Ratio => {
+                    compress_ratio_into_sink_with_dict::<false>(src, &mut { sink }, b"")
+                }
+                Profile::Standard => {
+                    compress_standard_into_sink_with_dict::<false>(src, &mut BlockSink(sink), b"")
+                }
+                _ => compress_into_sink_with_dict::<false>(src, &mut BlockSink(sink), b""),
             }
         } else if self.ext_dict_len != 0 {
             debug_assert_eq!(self.frame_info.block_mode, BlockMode::Linked);
             let (start, offset) = (self.src_start, self.src_stream_offset);
-            let ratio = self.ratio;
+            let profile = self.profile;
             let sink = &mut { sink };
             match self
                 .compression_table
-                .get_or_insert_with(|| CompressionTable::new(ratio))
+                .get_or_insert_with(|| CompressionTable::new(profile))
             {
                 CompressionTable::Fast(t) => compress_into_sink_with_table::<true, true, false, _>(
                     input, start, sink, t, ext_dict, offset,
                 ),
+                CompressionTable::Standard(t) => {
+                    compress_standard_into_sink_with_table::<true, true, _>(
+                        input, start, sink, t, ext_dict, offset,
+                    )
+                }
                 CompressionTable::Ratio(t) => compress_ratio_into_sink_with_table::<true, true, _>(
                     input, start, sink, t, ext_dict, offset,
                 ),
             }
         } else {
             let (start, offset) = (self.src_start, self.src_stream_offset);
-            let ratio = self.ratio;
+            let profile = self.profile;
             let table = self
                 .compression_table
-                .get_or_insert_with(|| CompressionTable::new(ratio));
-            if start == 0 && !ratio {
+                .get_or_insert_with(|| CompressionTable::new(profile));
+            if start == 0 && profile != Profile::Ratio {
                 let sink = &mut BlockSink(sink);
                 match table {
                     CompressionTable::Fast(t) => {
                         compress_into_sink_with_table::<false, true, false, _>(
+                            input, start, sink, t, b"", offset,
+                        )
+                    }
+                    CompressionTable::Standard(t) => {
+                        compress_standard_into_sink_with_table::<false, true, _>(
                             input, start, sink, t, b"", offset,
                         )
                     }
@@ -491,6 +532,11 @@ impl<W: io::Write> FrameEncoder<W> {
                 match table {
                     CompressionTable::Fast(t) => {
                         compress_into_sink_with_table::<false, true, false, _>(
+                            input, start, sink, t, b"", offset,
+                        )
+                    }
+                    CompressionTable::Standard(t) => {
+                        compress_standard_into_sink_with_table::<false, true, _>(
                             input, start, sink, t, b"", offset,
                         )
                     }
@@ -519,9 +565,9 @@ impl<W: io::Write> FrameEncoder<W> {
             && !self.dict.is_empty()
             && first_frame_block
         {
-            let ratio = self.ratio;
+            let profile = self.profile;
             self.compression_table
-                .get_or_insert_with(|| CompressionTable::new(ratio))
+                .get_or_insert_with(|| CompressionTable::new(profile))
                 .seed(src, self.src_stream_offset);
         }
 
