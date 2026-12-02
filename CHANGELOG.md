@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.13] - 2026-12-03
+
 ### Added
 
 - `Profile`, the compression profile: `Fast` (the default), `Standard` and
