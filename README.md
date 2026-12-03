@@ -149,11 +149,11 @@ lz4_flex at 936 MB/s and C lz4 at 1022 MB/s, to the same sizes.
 | compress, kept `Compressor` | 1.4-2.3x | 1.3-2.2x |
 | decompress | 1.3-1.6x | 1.5-1.6x |
 
-- Below 64 KiB: C lz4's settings (5-byte hash, skip shift 6) and C lz4's
-  size; up to 256 B, shift 5. lz4_flex hashes 4 bytes: more 4-byte matches,
-  which save at most a byte each and make decoding slower.
-- With a 2 KiB dictionary, 64-128 B slices compress to 81-83% of their
-  size, as with C lz4, and faster than C lz4.
+- Below 64 KiB: 5-byte hash, C lz4's skip shift 6 and C lz4's size; up to
+  256 B, shift 5. lz4_flex hashes 4 bytes: more 4-byte matches, which save
+  at most a byte each and make decoding slower.
+- With a 2 KiB dictionary, 64-128 B slices compress to 82-84% of their
+  size (C lz4: 81-83%), 1.2-1.4x as fast as C lz4.
 - From 64 KiB: lz4_flex's 16 KB table, skipping non-matching input sooner
   (one more byte per step every 16 misses; lz4_flex: 32). On the Silesia
   files 0.7% larger (osdb 2.8%), 17% faster, 3.8x on x-ray (12-bit

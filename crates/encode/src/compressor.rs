@@ -8,9 +8,9 @@ use alloc::vec::Vec;
 use crate::compress::{
     CompressorRefN, DEFAULT_DICT_ENTRIES, DEFAULT_NODICT_ENTRIES, HashTableU32U16,
     INCREASE_STEPSIZE_BITSHIFT, Out, Profile, RatioDictTables, RatioSmallTable, RatioTable,
-    STANDARD_SKIP, STANDARD_SMALL_SKIP, StandardTables, VecSink, compress_dict_tables_as,
-    compress_ratio_dict_tables, compress_ratio_tables, compress_ratio_with_dict_out, finish_vec,
-    get_maximum_output_size, init_dict,
+    STANDARD_SKIP, STANDARD_SMALL_SKIP, STANDARD_TINY, STANDARD_TINY_SKIP, StandardTables, VecSink,
+    compress_dict_tables_as, compress_ratio_dict_tables, compress_ratio_tables,
+    compress_ratio_with_dict_out, finish_vec, get_maximum_output_size, init_dict,
 };
 use lz4rip_core::CompressError;
 use lz4rip_core::SliceSink;
@@ -262,6 +262,10 @@ impl<const N: usize> OtherDictState<N> {
         output: &mut [u8],
     ) -> Result<usize, CompressError> {
         match self {
+            OtherDictState::Standard(t) if input.len() <= STANDARD_TINY => t
+                .compress_into_skip::<false, STANDARD_TINY_SKIP, STANDARD_SKIP>(
+                    dict, input, output,
+                ),
             OtherDictState::Standard(t) => t
                 .compress_into_skip::<false, STANDARD_SMALL_SKIP, STANDARD_SKIP>(
                     dict, input, output,
@@ -277,6 +281,10 @@ impl<const N: usize> OtherDictState<N> {
     #[inline(never)]
     fn compress_append(&mut self, dict: &[u8], input: &[u8], output: &mut Vec<u8>) -> usize {
         match self {
+            OtherDictState::Standard(t) if input.len() <= STANDARD_TINY => t
+                .compress_append_skip::<false, STANDARD_TINY_SKIP, STANDARD_SKIP>(
+                    dict, input, output,
+                ),
             OtherDictState::Standard(t) => t
                 .compress_append_skip::<false, STANDARD_SMALL_SKIP, STANDARD_SKIP>(
                     dict, input, output,

@@ -4,21 +4,23 @@
 
 ### Changed
 
-- The `Standard` profile uses C lz4's settings below 64 KiB: the 5-byte
-  hash and skip shift 6, where it used lz4_flex's 4-byte hash and shift 5.
-  It skips 4-byte matches, which save at most a byte each, and writes C
-  lz4's size, about lz4_flex's, in fewer sequences. On 256 B-32 KiB Silesia
-  slices lz4rip decodes it 22-30% faster on the i7-8700B and 25-46% faster
-  on the Apple M5, and a kept `Compressor` compresses them up to 22% faster
-  (one-shot calls up to 21%). Sizes change by -0.4 to +0.3 points from
-  512 B. Inputs of up to 256 B keep shift 5: they barely compress, and shift
-  6 made 256 B messages 19% slower on the M5. They come out 0.4-0.8 points
-  larger and decode 9-30% faster; a kept `Compressor` on the M5 compresses
-  64 B messages 9% slower. Its output no longer equals lz4_flex's.
+- Below 64 KiB the `Standard` profile hashes 5 bytes and uses C lz4's skip
+  shift 6, where it used lz4_flex's 4-byte hash and shift 5. It skips 4-byte
+  matches, which save at most a byte each, and writes C lz4's size, about
+  lz4_flex's, in fewer sequences. On 256 B-32 KiB Silesia slices lz4rip
+  decodes it 22-30% faster on the i7-8700B and 25-46% faster on the Apple
+  M5, and a kept `Compressor` compresses them up to 22% faster (one-shot
+  calls up to 21%). Sizes change by -0.4 to +0.3 points from 512 B. Inputs
+  of up to 256 B keep shift 5: shift 6 made 256 B messages 19% slower on the
+  M5, and 64-256 B with a dictionary 9-18% slower. Without a dictionary they
+  come out 0.4-0.8 points larger and decode 9-30% faster; a kept
+  `Compressor` on the M5 compresses 64 B messages 9% slower. Its output no
+  longer equals lz4_flex's.
 - A `Standard` `DictCompressor` also matches within inputs of up to 128 B,
   where it probed only the dictionary. With a 2 KiB dictionary, 64-128 B
-  Silesia slices compress to 81-83% instead of 94-95% (C lz4: 81-83%),
-  23-34% slower on the i7-8700B, still faster than C lz4.
+  Silesia slices compress to 82-84% instead of 94-95% (C lz4: 81-83%), up to
+  23% slower on the i7-8700B and 9% on the M5, still 1.2-1.4x as fast as
+  C lz4.
 
 ## [0.12.13] - 2026-12-03
 

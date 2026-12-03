@@ -224,6 +224,30 @@ fn standard_dict_matches_within_small_inputs() {
     assert!(standard + 40 < fast, "standard {standard}, fast {fast}");
 }
 
+/// Dict compressors reuse their main table for inputs of up to 1 KB, the
+/// standard one from 0 B, and its `u16` positions wrap every 64 KB of them.
+/// Stale entries must act like an empty table.
+#[test]
+fn dict_compressor_epoch_wraps_match_fresh() {
+    let dict = words(2_000, 26);
+    let corpus = words(64 * 1024, 27);
+    let sizes = [0, 1, 12, 13, 64, 128, 129, 700, 1024];
+    for profile in [Profile::Fast, Profile::Standard] {
+        let mut reused = DictCompressor::with_profile(&dict, profile);
+        // About 200 KB of inputs up to 1 KB: the positions wrap 3 times.
+        for i in 0..1_000 {
+            let size = sizes[i % sizes.len()];
+            let start = i * 997 % (corpus.len() - size);
+            let input = &corpus[start..start + size];
+            let fresh = DictCompressor::with_profile(&dict, profile).compress(input);
+            assert_eq!(reused.compress(input), fresh, "{profile:?} {i}, len {size}");
+            let mut back = vec![0u8; size];
+            decompress_into_with_dict(&fresh, &mut back, &dict).unwrap();
+            assert_eq!(back, input, "{profile:?} {i}, len {size}");
+        }
+    }
+}
+
 /// A standard compressor makes its 8 KB table on its first input below
 /// 64 KiB and its 16 KB table on its first larger one, so one for small
 /// messages never holds the large table, nor one for large chunks the small.

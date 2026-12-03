@@ -61,16 +61,17 @@ pub(crate) const STANDARD_SKIP: usize = 4;
 pub(crate) const STANDARD_SMALL_SKIP: usize = 6;
 
 /// Standard profile skip shift for inputs of up to [`STANDARD_TINY`] bytes.
-/// They barely compress: shift 6 made 256 B messages up to 19% slower on the
-/// Apple M5 for 0.1-0.6 points of ratio.
+/// Shift 6 made 256 B messages up to 19% slower on the Apple M5 for 0.1-0.6
+/// points of ratio, and 64-256 B with a dictionary 9-18% slower for up to
+/// 0.4.
 #[cfg(feature = "alloc")]
-const STANDARD_TINY_SKIP: usize = 5;
+pub(crate) const STANDARD_TINY_SKIP: usize = 5;
 
 /// Standard profile: inputs up to this size skip with
 /// [`STANDARD_TINY_SKIP`], and a [`Compressor`](crate::Compressor) reuses its
 /// small table for them across calls instead of clearing it.
 #[cfg(feature = "alloc")]
-const STANDARD_TINY: usize = 256;
+pub(crate) const STANDARD_TINY: usize = 256;
 
 /// Standard profile table below 64 KiB: 4K `u16` entries, 5-byte hash.
 #[cfg(feature = "alloc")]
