@@ -1,7 +1,8 @@
 # @paddor/lz4rip
 
 Pure Rust LZ4 block and frame codec compiled to WebAssembly. Optimized for small
-messages (<8 KB) in tight loops with dictionary compression.
+messages (<8 KB) in tight loops with dictionary compression. Compresses with
+lz4rip's `Standard` profile, to about C lz4's and lz4_flex's output size.
 
 ## Usage
 

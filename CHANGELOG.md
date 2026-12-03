@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The WASM package (JSR, npm) compresses with the `Standard` profile: 2-7%
+  smaller output than `Fast`, 1.1-1.3x slower. In Node, it finishes
+  compress, transfer and decompress sooner on links up to 10-35 MB/s for
+  messages and 150 MB/s for whole files.
+
 ## [0.12.13] - 2026-12-03
 
 ### Added
