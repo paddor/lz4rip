@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The WASM package (JSR, npm) compresses with the `Ratio` profile: 2-14%
+  smaller output than `Fast`, up to 2x slower. On links up to 5 MB/s it
+  finishes compress, transfer and decompress 1-13% sooner than `Fast` and
+  up to 7% sooner than `Standard` (Node 24, i7-8700B).
+
 ## [0.12.13] - 2026-12-03
 
 ### Added
