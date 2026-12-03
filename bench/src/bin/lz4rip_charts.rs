@@ -82,7 +82,6 @@ const SWEEP_DICT_CODEC_ORDER: &[&str] = &[
     "lz4rip standard (dict)",
     "lz4rip ratio (dict)",
 ];
-const SWEEP_LEGEND_COLS: usize = 3;
 
 /// A slice sweep chart: compress, roundtrip and ratio over slice sizes.
 struct SweepChart {
@@ -751,7 +750,7 @@ fn draw_summary(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     }
 
     let leg_y = p_bot + 82.0;
-    let columns = 3;
+    let (columns, legend_rows) = legend_size(&codecs);
     draw_legend(
         &area,
         cfg,
@@ -759,9 +758,8 @@ fn draw_summary(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
         &codecs,
         width as f64 / 2.0 - columns as f64 * 115.0,
         leg_y,
-        columns,
     )?;
-    let rows = codecs.len().div_ceil(columns);
+    let rows = legend_rows;
     draw_segment_legend(
         &area,
         width as f64 / 2.0,
@@ -822,9 +820,9 @@ fn draw_tradeoff(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let top = if cfg.hw_label.is_some() { 62.0 } else { 45.0 } + 45.0;
     let plot_h = 260.0;
     let plot_w = (width as f64 - margin_l - margin_r - column_gap) / groups.len() as f64;
-    let columns = 3;
+    let (columns, legend_rows) = legend_size(&codecs);
     let legend_y = top + plot_h + 62.0;
-    let height = (legend_y + codecs.len().div_ceil(columns) as f64 * LEGEND_ROW_H + 10.0) as u32;
+    let height = (legend_y + legend_rows as f64 * LEGEND_ROW_H + 10.0) as u32;
     let path = output_path(out_dir, "tradeoff.svg");
     let area = root(&path, width, height)?;
     chart_header(
@@ -1014,7 +1012,6 @@ fn draw_tradeoff(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
         &codecs,
         width as f64 / 2.0 - columns as f64 * 115.0,
         legend_y,
-        columns,
     )?;
     area.present()?;
     drop(area);
@@ -1135,16 +1132,16 @@ fn draw_pipeline(cfg: &Config, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     }
 
     let leg_y = panel_tops[1] + panel_h + 50.0;
+    let (columns, legend_rows) = legend_size(&codecs);
     draw_legend(
         &area,
         cfg,
         &rows,
         &codecs,
-        width as f64 / 2.0 - 200.0,
+        width as f64 / 2.0 - columns as f64 * 115.0,
         leg_y,
-        2,
     )?;
-    let rows = codecs.len().div_ceil(2);
+    let rows = legend_rows;
     draw_segment_legend(
         &area,
         width as f64 / 2.0,
@@ -1322,7 +1319,7 @@ fn draw_sweep(cfg: &Config, out_dir: &Path, chart: &SweepChart) -> Result<(), Bo
         ("Incompressible", INCOMPRESSIBLE),
     ];
     let width = 850;
-    let legend_rows = codecs.len().div_ceil(SWEEP_LEGEND_COLS);
+    let (_, legend_rows) = legend_size(&codecs);
     let margin_l = 80.0;
     let margin_r = 25.0;
     let margin_top = if cfg.hw_label.is_some() { 62.0 } else { 43.0 };
@@ -1412,7 +1409,6 @@ fn draw_sweep(cfg: &Config, out_dir: &Path, chart: &SweepChart) -> Result<(), Bo
         &codecs,
         margin_l,
         plot_bottom + 56.0,
-        SWEEP_LEGEND_COLS,
         sweep_label,
     )?;
     area.present()?;
@@ -1479,11 +1475,12 @@ fn draw_structured(cfg: &Config, out_dir: &Path, dict: bool) -> Result<(), Box<d
     y_max *= 1.1;
 
     let width = 850;
-    let height = 510;
     let x_left = 55.0;
     let x_right = 830.0;
     let p_top = if cfg.hw_label.is_some() { 62.0 } else { 45.0 };
     let p_bot = p_top + 340.0;
+    let (columns, legend_rows) = legend_size(&codecs);
+    let height = (p_bot + 68.0 + legend_rows as f64 * LEGEND_ROW_H) as u32;
     let plot_w = x_right - x_left;
     let file_name = if dict { "dict2k.svg" } else { "no_dict.svg" };
     let path = output_path(out_dir, file_name);
@@ -1547,7 +1544,6 @@ fn draw_structured(cfg: &Config, out_dir: &Path, dict: bool) -> Result<(), Box<d
     }
 
     let leg_y = p_bot + 42.0;
-    let columns = if codecs.len() > 4 { 3 } else { 2 };
     draw_legend(
         &area,
         cfg,
@@ -1555,9 +1551,8 @@ fn draw_structured(cfg: &Config, out_dir: &Path, dict: bool) -> Result<(), Box<d
         &codecs,
         width as f64 / 2.0 - columns as f64 * 115.0,
         leg_y,
-        columns,
     )?;
-    let rows = codecs.len().div_ceil(columns);
+    let rows = legend_rows;
     draw_segment_legend(
         &area,
         width as f64 / 2.0,
@@ -1613,7 +1608,9 @@ fn draw_small(cfg: &Config, out_dir: &Path, decode: bool) -> Result<(), Box<dyn 
     let gap = 50.0;
     let n = SMALL_PREFIXES.len() as f64;
     let total_h = n * panel_h + (n - 1.0) * gap;
-    let height = (top + total_h + if decode { 134.0 } else { 110.0 }) as u32;
+    let (_, legend_rows) = legend_size(&codecs);
+    let footer = 70.0 + legend_rows as f64 * LEGEND_ROW_H;
+    let height = (top + total_h + footer + if decode { 24.0 } else { 0.0 }) as u32;
     let path = output_path(out_dir, file);
     let area = root(&path, width, height)?;
     chart_header(
@@ -1726,7 +1723,6 @@ fn draw_small(cfg: &Config, out_dir: &Path, decode: bool) -> Result<(), Box<dyn 
         &codecs,
         left + 10.0,
         top + total_h + 50.0,
-        3,
         |codec| cfg.style(codec).map_or("unknown", |s| s.label),
     )?;
     if decode {
@@ -2219,6 +2215,42 @@ fn chart_header(
     Ok(())
 }
 
+/// A legend column per library, C lz4, lz4rip and lz4_flex, in that order.
+fn library(codec: &str) -> usize {
+    if codec.starts_with("C lz4") {
+        0
+    } else if codec.starts_with("lz4rip") {
+        1
+    } else {
+        2
+    }
+}
+
+/// Each codec's (column, row) in a legend: one column per library shown,
+/// its codecs in `codecs` order.
+fn legend_cells(codecs: &[&str]) -> Vec<(usize, usize)> {
+    let mut shown: Vec<usize> = codecs.iter().map(|c| library(c)).collect();
+    shown.sort_unstable();
+    shown.dedup();
+    let mut next_row = [0; 3];
+    codecs
+        .iter()
+        .map(|c| {
+            let lib = library(c);
+            let row = next_row[lib];
+            next_row[lib] += 1;
+            (shown.iter().position(|&l| l == lib).unwrap_or(0), row)
+        })
+        .collect()
+}
+
+/// A legend's (columns, rows).
+fn legend_size(codecs: &[&str]) -> (usize, usize) {
+    legend_cells(codecs)
+        .iter()
+        .fold((0, 0), |(c, r), &(col, row)| (c.max(col + 1), r.max(row + 1)))
+}
+
 fn draw_legend(
     area: &Area<'_>,
     cfg: &Config,
@@ -2226,12 +2258,8 @@ fn draw_legend(
     items: &[&str],
     x: f64,
     y: f64,
-    columns: usize,
 ) -> Result<(), Box<dyn Error>> {
-    let rows = items.len().div_ceil(columns);
-    for (i, key) in items.iter().enumerate() {
-        let col = i / rows;
-        let row = i % rows;
+    for (key, (col, row)) in items.iter().zip(legend_cells(items)) {
         let Some(style) = cfg.style(key) else {
             continue;
         };
@@ -2284,19 +2312,18 @@ fn draw_line_legend<'l>(
     codecs: &[&str],
     x: f64,
     y: f64,
-    columns: usize,
     label: impl Fn(&str) -> &'l str,
 ) -> Result<(), Box<dyn Error>> {
     let full = |codec: &str| codec_label(label(sweep_base_codec(codec)), data, codec);
     // About 5.5 px per character at size 10, plus the sample and a gap.
     let longest = codecs.iter().map(|c| full(c).len()).max().unwrap_or(0);
     let col_w = (longest as f64 * 5.5 + 40.0).max(175.0);
-    for (i, codec) in codecs.iter().enumerate() {
+    for (codec, (col, row)) in codecs.iter().zip(legend_cells(codecs)) {
         let Some(style) = cfg.style(sweep_base_codec(codec)) else {
             continue;
         };
-        let lx = x + (i % columns) as f64 * col_w;
-        let ly = y + (i / columns) as f64 * LEGEND_ROW_H;
+        let lx = x + col as f64 * col_w;
+        let ly = y + row as f64 * LEGEND_ROW_H;
         if style.line == LineKind::Solid {
             line(area, lx - 2.0, ly, lx + 20.0, ly, style.color, 2)?;
             dot(area, lx + 9.0, ly, 3, style.color)?;

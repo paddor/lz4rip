@@ -532,9 +532,9 @@ lz4rip Fast (safe)
 <text x="481" y="1146" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4_flex v0.14.2 (<tspan fill="#F85149">unsafe</tspan>)
 </text>
-<polyline fill="none" opacity="1" stroke="#4ADE80" stroke-width="2" points="98,1166 120,1166 "/>
-<circle cx="109" cy="1166" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<text x="126" y="1166" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<polyline fill="none" opacity="1" stroke="#4ADE80" stroke-width="2" points="453,1166 475,1166 "/>
+<circle cx="464" cy="1166" r="3" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
+<text x="481" y="1166" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4_flex v0.14.2 (safe)
 </text>
 <text x="415" y="1216" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">

@@ -136,24 +136,24 @@ lz4 v1.10.0 (C, <tspan fill="#F85149">unsafe</tspan>)
 <text x="98" y="420" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4 v1.10.0 HC level 2 (C, <tspan fill="#F85149">unsafe</tspan>)
 </text>
-<rect x="80" y="434" width="12" height="12" opacity="1" fill="#F87171" stroke="none"/>
-<text x="98" y="440" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<rect x="310" y="394" width="12" height="12" opacity="1" fill="#F87171" stroke="none"/>
+<text x="328" y="400" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Fast (safe)
 </text>
-<rect x="310" y="394" width="12" height="12" opacity="1" fill="#FDB4B4" stroke="none"/>
-<text x="328" y="400" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<rect x="310" y="414" width="12" height="12" opacity="1" fill="#FDB4B4" stroke="none"/>
+<text x="328" y="420" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Standard (safe)
 </text>
-<rect x="310" y="414" width="12" height="12" opacity="1" fill="#DC2626" stroke="none"/>
-<text x="328" y="420" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<rect x="310" y="434" width="12" height="12" opacity="1" fill="#DC2626" stroke="none"/>
+<text x="328" y="440" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Ratio (safe)
 </text>
-<rect x="310" y="434" width="12" height="12" opacity="1" fill="#16A34A" stroke="none"/>
-<text x="328" y="440" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<rect x="540" y="394" width="12" height="12" opacity="1" fill="#16A34A" stroke="none"/>
+<text x="558" y="400" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4_flex v0.14.2 (<tspan fill="#F85149">unsafe</tspan>)
 </text>
-<rect x="540" y="394" width="12" height="12" opacity="1" fill="#4ADE80" stroke="none"/>
-<text x="558" y="400" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<rect x="540" y="414" width="12" height="12" opacity="1" fill="#4ADE80" stroke="none"/>
+<text x="558" y="420" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4_flex v0.14.2 (safe)
 </text>
 <text x="215" y="478" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#E6EDF3">

@@ -1,5 +1,5 @@
-<svg viewBox="0 0 830 1206" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
-<rect x="0" y="0" width="830" height="1206" opacity="1" fill="#0D1117" stroke="none"/>
+<svg viewBox="0 0 830 1226" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+<rect x="0" y="0" width="830" height="1226" opacity="1" fill="#0D1117" stroke="none"/>
 <text x="415" y="18" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="12.096774193548388" opacity="1" fill="#E6EDF3" font-weight="bold">
 Encode Throughput vs Input Size (64 distinct Silesia slices, no dictionary)
 </text>
@@ -1365,22 +1365,22 @@ lz4 v1.10.0 (C, <tspan fill="#F85149">unsafe</tspan>)
 <text x="304" y="1146" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Fast (safe)
 </text>
-<polyline fill="none" opacity="1" stroke="#FDB4B4" stroke-width="2" points="453,1146 460,1146 "/>
-<polyline fill="none" opacity="1" stroke="#FDB4B4" stroke-width="2" points="464,1146 471,1146 "/>
-<text x="481" y="1146" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<polyline fill="none" opacity="1" stroke="#FDB4B4" stroke-width="2" points="276,1166 283,1166 "/>
+<polyline fill="none" opacity="1" stroke="#FDB4B4" stroke-width="2" points="287,1166 294,1166 "/>
+<text x="304" y="1166" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Standard (safe)
 </text>
-<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="98,1166 100,1166 "/>
-<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="103,1166 105,1166 "/>
-<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="108,1166 110,1166 "/>
-<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="113,1166 115,1166 "/>
-<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="118,1166 120,1166 "/>
-<text x="126" y="1166" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="276,1186 278,1186 "/>
+<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="281,1186 283,1186 "/>
+<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="286,1186 288,1186 "/>
+<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="291,1186 293,1186 "/>
+<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="296,1186 298,1186 "/>
+<text x="304" y="1186" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Ratio (safe)
 </text>
-<polyline fill="none" opacity="1" stroke="#16A34A" stroke-width="2" points="276,1166 298,1166 "/>
-<circle cx="287" cy="1166" r="3" opacity="1" fill="#16A34A" stroke="none" stroke-width="1"/>
-<text x="304" y="1166" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<polyline fill="none" opacity="1" stroke="#16A34A" stroke-width="2" points="453,1146 475,1146 "/>
+<circle cx="464" cy="1146" r="3" opacity="1" fill="#16A34A" stroke="none" stroke-width="1"/>
+<text x="481" y="1146" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4_flex v0.14.2 (<tspan fill="#F85149">unsafe</tspan>)
 </text>
 <polyline fill="none" opacity="1" stroke="#4ADE80" stroke-width="2" points="453,1166 475,1166 "/>
