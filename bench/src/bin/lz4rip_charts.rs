@@ -2476,7 +2476,7 @@ fn tradeoff_label(codec: &str) -> &'static str {
         "lz4rip" => "lz4rip Fast",
         "lz4rip standard" => "lz4rip Standard",
         "lz4rip ratio" => "lz4rip Ratio",
-        "lz4_flex unsafe" => "lz4_flex (unsafe)",
+        "lz4_flex unsafe" => "lz4_flex",
         "lz4_flex" => "lz4_flex",
         _ => "",
     }

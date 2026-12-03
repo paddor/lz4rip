@@ -84,8 +84,8 @@ lz4rip Standard
 <text x="305" y="203" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#DC2626">
 lz4rip Ratio
 </text>
-<text x="193" y="251" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#16A34A">
-lz4_flex (<tspan fill="#F85149">unsafe</tspan>)
+<text x="244" y="251" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#16A34A">
+lz4_flex
 </text>
 <text x="228" y="264" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#4ADE80">
 lz4_flex
@@ -181,7 +181,7 @@ lz4rip Standard
 lz4rip Ratio
 </text>
 <text x="705" y="288" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#16A34A">
-lz4_flex (<tspan fill="#F85149">unsafe</tspan>)
+lz4_flex
 </text>
 <text x="689" y="275" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#4ADE80">
 lz4_flex
