@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.14] - 2026-12-03
+
 ### Changed
 
 - Below 64 KiB the `Standard` profile hashes 5 bytes and uses C lz4's skip
