@@ -54,21 +54,28 @@ pub(crate) const INCREASE_STEPSIZE_BITSHIFT: usize = 3;
 #[cfg(feature = "alloc")]
 pub(crate) const STANDARD_SKIP: usize = 4;
 
-/// Standard profile skip shift below 64 KiB, lz4_flex's, with its 4-byte
-/// hash: there it writes lz4_flex's bytes. Shift 4 made 256 B-16 KiB
-/// slices 1-3% larger.
+/// Standard profile skip shift below 64 KiB, C lz4's. With the 5-byte hash
+/// it writes about lz4_flex's size (4-byte hash, shift 5) in fewer, longer
+/// matches, which decode faster.
 #[cfg(feature = "alloc")]
-pub(crate) const STANDARD_SMALL_SKIP: usize = 5;
+pub(crate) const STANDARD_SMALL_SKIP: usize = 6;
 
-/// Standard profile: [`Compressor`](crate::Compressor) inputs up to this
-/// size reuse its small table across calls instead of clearing it.
+/// Standard profile skip shift for inputs of up to [`STANDARD_TINY`] bytes.
+/// Shift 6 made 256 B messages up to 19% slower on the Apple M5 for 0.1-0.6
+/// points of ratio, and 64-256 B with a dictionary 9-18% slower for up to
+/// 0.4.
 #[cfg(feature = "alloc")]
-const STANDARD_EPOCH_THRESHOLD: usize = 256;
+pub(crate) const STANDARD_TINY_SKIP: usize = 5;
 
-/// Standard profile table below 64 KiB, lz4_flex's: 4K `u16` entries, 4-byte
-/// hash.
+/// Standard profile: inputs up to this size skip with
+/// [`STANDARD_TINY_SKIP`], and a [`Compressor`](crate::Compressor) reuses its
+/// small table for them across calls instead of clearing it.
 #[cfg(feature = "alloc")]
-pub(crate) type StandardSmallTable = HashTableU32U16<4096, true>;
+pub(crate) const STANDARD_TINY: usize = 256;
+
+/// Standard profile table below 64 KiB: 4K `u16` entries, 5-byte hash.
+#[cfg(feature = "alloc")]
+pub(crate) type StandardSmallTable = HashTableU32U16<4096>;
 
 /// Standard profile table entries from 64 KiB of input (16 KB as `u32`),
 /// as lz4_flex's. Below 64 KiB it uses the default `u16` table, which has as
@@ -1387,7 +1394,6 @@ pub(crate) fn compress_with_dict_out<const USE_DICT: bool, S: Out>(
     compress_with_dict_out_as::<
         USE_DICT,
         INCREASE_STEPSIZE_BITSHIFT,
-        false,
         INCREASE_STEPSIZE_BITSHIFT,
         DEFAULT_NODICT_ENTRIES,
         S,
@@ -1395,13 +1401,12 @@ pub(crate) fn compress_with_dict_out<const USE_DICT: bool, S: Out>(
 }
 
 /// One-shot compression for the default and standard profiles. Below 64 KiB
-/// of dict + input: a 4K-entry `u16` table on the stack, hashing 4 bytes if
-/// `SMALL_H4`, skip shift `SMALL_SKIP`. From 64 KiB: a `LARGE`-entry `u32`
-/// table, skip shift `LARGE_SKIP`.
+/// of dict + input: a 4K-entry `u16` table on the stack, skip shift
+/// `SMALL_SKIP`. From 64 KiB: a `LARGE`-entry `u32` table, skip shift
+/// `LARGE_SKIP`.
 pub(crate) fn compress_with_dict_out_as<
     const USE_DICT: bool,
     const SMALL_SKIP: usize,
-    const SMALL_H4: bool,
     const LARGE_SKIP: usize,
     const LARGE: usize,
     S: Out,
@@ -1411,7 +1416,7 @@ pub(crate) fn compress_with_dict_out_as<
     mut dict_data: &[u8],
 ) -> Result<usize, CompressError> {
     if USE_DICT && dict_data.len() < MINMATCH {
-        return compress_with_dict_out_as::<false, SMALL_SKIP, SMALL_H4, LARGE_SKIP, LARGE, S>(
+        return compress_with_dict_out_as::<false, SMALL_SKIP, LARGE_SKIP, LARGE, S>(
             input, output, b"",
         );
     }
@@ -1419,7 +1424,7 @@ pub(crate) fn compress_with_dict_out_as<
     // 64 KB with the ratio profile). Kept: the reusable compressors
     // (`CompressorRef`, `Compressor`, `DictCompressor`) are for loops.
     if dict_data.len() + input.len() < u16::MAX as usize {
-        let mut dict = InlineTableU32U16::<DEFAULT_DICT_ENTRIES, SMALL_H4>::new();
+        let mut dict = InlineTableU32U16::<DEFAULT_DICT_ENTRIES>::new();
         init_dict(&mut dict, &mut dict_data);
         output.drive(|output| {
             compress_core::<_, USE_DICT, USE_DICT, false, true, SMALL_SKIP, false, _>(
@@ -1455,14 +1460,26 @@ pub fn compress_standard_into_sink_with_dict<const USE_DICT: bool>(
     output: &mut impl Sink,
     dict_data: &[u8],
 ) -> Result<usize, CompressError> {
-    compress_with_dict_out_as::<
-        USE_DICT,
-        STANDARD_SMALL_SKIP,
-        true,
-        STANDARD_SKIP,
-        STANDARD_ENTRIES,
-        _,
-    >(input, output, dict_data)
+    compress_standard_out::<USE_DICT, _>(input, output, dict_data)
+}
+
+/// [`compress_standard_into_sink_with_dict`] into any [`Out`].
+#[cfg(feature = "alloc")]
+#[inline]
+fn compress_standard_out<const USE_DICT: bool, S: Out>(
+    input: &[u8],
+    output: &mut S,
+    dict_data: &[u8],
+) -> Result<usize, CompressError> {
+    if input.len() <= STANDARD_TINY {
+        compress_with_dict_out_as::<USE_DICT, STANDARD_TINY_SKIP, STANDARD_SKIP, STANDARD_ENTRIES, S>(
+            input, output, dict_data,
+        )
+    } else {
+        compress_with_dict_out_as::<USE_DICT, STANDARD_SMALL_SKIP, STANDARD_SKIP, STANDARD_ENTRIES, S>(
+            input, output, dict_data,
+        )
+    }
 }
 
 /// [`compress_into_sink_with_dict`] with the ratio profile.
@@ -1692,7 +1709,7 @@ impl StandardTables {
     fn compress<S: Out>(&mut self, input: &[u8], output: &mut S) -> Result<usize, CompressError> {
         if input.len() < u16::MAX as usize {
             let small = self.small.get_or_insert_with(StandardSmallTable::new);
-            if input.len() <= STANDARD_EPOCH_THRESHOLD {
+            if input.len() <= STANDARD_TINY {
                 // Reuse `small` instead of clearing it (8 KB) per call: each
                 // call stores its positions above the last call's. Clear only
                 // when `u16` positions would wrap.
@@ -1703,7 +1720,7 @@ impl StandardTables {
                 let offset = self.small_offset;
                 self.small_offset += input.len();
                 return output.drive(|output| {
-                    compress_core::<_, false, true, false, true, STANDARD_SMALL_SKIP, false, _>(
+                    compress_core::<_, false, true, false, true, STANDARD_TINY_SKIP, false, _>(
                         input, 0, output, small, b"", offset,
                     )
                 });
@@ -1914,7 +1931,8 @@ pub enum Profile {
     Fast,
     /// About the output size of C lz4's default and lz4_flex (0.7% more on
     /// Silesia), compressed faster than either, and fast on data that
-    /// barely compresses. For data that is stored.
+    /// barely compresses. Below 64 KiB it writes fewer, longer matches than
+    /// lz4_flex, which decode faster. For data that is stored.
     Standard,
     /// Smaller output than C lz4's default, more slowly, for formats that
     /// must stay LZ4. See [`compress_ratio_into`].
@@ -1959,14 +1977,7 @@ impl Profile {
         let sink = &mut VecSink::new(output, input);
         match self {
             Profile::Fast => compress_with_dict_out::<false, _>(input, sink, b""),
-            Profile::Standard => compress_with_dict_out_as::<
-                false,
-                STANDARD_SMALL_SKIP,
-                true,
-                STANDARD_SKIP,
-                STANDARD_ENTRIES,
-                _,
-            >(input, sink, b""),
+            Profile::Standard => compress_standard_out::<false, _>(input, sink, b""),
             Profile::Ratio => compress_ratio_with_dict_out::<false, _>(input, sink, b""),
         }
         .unwrap()
@@ -2186,29 +2197,33 @@ pub(crate) fn compress_dict_tables<const N: usize, S: Out>(
     input: &[u8],
     output: &mut S,
 ) -> Result<usize, CompressError> {
-    compress_dict_tables_as::<N, false, INCREASE_STEPSIZE_BITSHIFT, INCREASE_STEPSIZE_BITSHIFT, S>(
+    compress_dict_tables_as::<N, true, INCREASE_STEPSIZE_BITSHIFT, INCREASE_STEPSIZE_BITSHIFT, S>(
         table, pristine, main_base, dict, input, output,
     )
 }
 
-/// [`compress_dict_tables`] with tables hashing 4 bytes if `H4`, skip shift
-/// `SMALL_SKIP` below 64 KiB of dict + input and `LARGE_SKIP` from 64 KiB.
+/// [`compress_dict_tables`] with skip shift `SMALL_SKIP` below 64 KiB of
+/// dict + input and `LARGE_SKIP` from 64 KiB. Inputs up to
+/// `DICT_READONLY_LIMIT` probe only the dict table if `SMALL_READONLY`.
 #[inline]
 pub(crate) fn compress_dict_tables_as<
     const N: usize,
-    const H4: bool,
+    const SMALL_READONLY: bool,
     const SMALL_SKIP: usize,
     const LARGE_SKIP: usize,
     S: Out,
 >(
-    table: &mut HashTableU32U16<N, H4>,
-    pristine: &mut HashTableU32U16<N, H4>,
+    table: &mut HashTableU32U16<N>,
+    pristine: &mut HashTableU32U16<N>,
     main_base: &mut usize,
     dict: &[u8],
     input: &[u8],
     output: &mut S,
 ) -> Result<usize, CompressError> {
-    if input.len() <= DICT_READONLY_LIMIT && dict.len() + input.len() < u16::MAX as usize {
+    if SMALL_READONLY
+        && input.len() <= DICT_READONLY_LIMIT
+        && dict.len() + input.len() < u16::MAX as usize
+    {
         output.drive(|output| {
             compress_core::<_, true, true, true, true, SMALL_SKIP, false, _>(
                 input,

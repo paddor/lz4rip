@@ -127,8 +127,7 @@ fn standard_between_fast_and_ratio_on_text() {
 }
 
 /// From 64 KiB, Standard writes about what lz4_flex writes: the same 16 KB
-/// table, with a faster skip (1.2% more on this word list, 0.7% on Silesia). (Below 64 KiB it hashes 5 bytes where lz4_flex
-/// hashes 4, which this word list favors.)
+/// table, with a faster skip (1.2% more on this word list, 0.7% on Silesia).
 #[test]
 fn standard_within_two_percent_of_lz4_flex_from_64k() {
     for len in [65_536, 200_000, 600_000] {
@@ -194,16 +193,57 @@ fn compressor_profiles_match_their_types() {
     assert_eq!(fast.heap_size(), new.heap_size());
 }
 
-/// Below 64 KiB, Standard uses lz4_flex's table, hash and skip shift.
+/// Below 64 KiB, Standard hashes 5 bytes where lz4_flex hashes 4. It skips
+/// 4-byte matches, which save at most a byte each, so it writes about
+/// lz4_flex's size on Silesia in fewer sequences. This word list repeats
+/// short words, which favors 4-byte matches: 4.4% more at 65,000 B.
 #[test]
-fn standard_matches_lz4_flex_below_64k() {
-    for len in [13, 100, 1000, 4096, 30_000, 65_000] {
-        for input in [words(len, 44), noise(len, 45)] {
-            assert_eq!(
-                Profile::Standard.compress(&input),
-                lz4_flex_upstream::block::compress(&input),
-                "len {len}"
-            );
+fn standard_within_five_percent_of_lz4_flex_below_64k() {
+    for len in [1000, 4096, 30_000, 65_000] {
+        let input = words(len, 44);
+        let standard = Profile::Standard.compress(&input).len();
+        let flex = lz4_flex_upstream::block::compress(&input).len();
+        assert!(
+            standard * 100 <= flex * 105,
+            "len {len}: standard {standard}, lz4_flex {flex}"
+        );
+    }
+}
+
+/// A standard dict compressor also matches within inputs of up to 128 B,
+/// where the fast one probes only the dictionary.
+#[test]
+fn standard_dict_matches_within_small_inputs() {
+    let dict = words(2_000, 21);
+    let half = noise(60, 49);
+    let input = [&half[..], &half[..]].concat();
+    let fast = DictCompressor::new(&dict).compress(&input).len();
+    let standard = DictCompressor::with_profile(&dict, Profile::Standard)
+        .compress(&input)
+        .len();
+    assert!(standard + 40 < fast, "standard {standard}, fast {fast}");
+}
+
+/// Dict compressors reuse their main table for inputs of up to 1 KB, the
+/// standard one from 0 B, and its `u16` positions wrap every 64 KB of them.
+/// Stale entries must act like an empty table.
+#[test]
+fn dict_compressor_epoch_wraps_match_fresh() {
+    let dict = words(2_000, 26);
+    let corpus = words(64 * 1024, 27);
+    let sizes = [0, 1, 12, 13, 64, 128, 129, 700, 1024];
+    for profile in [Profile::Fast, Profile::Standard] {
+        let mut reused = DictCompressor::with_profile(&dict, profile);
+        // About 200 KB of inputs up to 1 KB: the positions wrap 3 times.
+        for i in 0..1_000 {
+            let size = sizes[i % sizes.len()];
+            let start = i * 997 % (corpus.len() - size);
+            let input = &corpus[start..start + size];
+            let fresh = DictCompressor::with_profile(&dict, profile).compress(input);
+            assert_eq!(reused.compress(input), fresh, "{profile:?} {i}, len {size}");
+            let mut back = vec![0u8; size];
+            decompress_into_with_dict(&fresh, &mut back, &dict).unwrap();
+            assert_eq!(back, input, "{profile:?} {i}, len {size}");
         }
     }
 }

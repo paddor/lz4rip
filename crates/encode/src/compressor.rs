@@ -8,9 +8,9 @@ use alloc::vec::Vec;
 use crate::compress::{
     CompressorRefN, DEFAULT_DICT_ENTRIES, DEFAULT_NODICT_ENTRIES, HashTableU32U16,
     INCREASE_STEPSIZE_BITSHIFT, Out, Profile, RatioDictTables, RatioSmallTable, RatioTable,
-    STANDARD_SKIP, STANDARD_SMALL_SKIP, StandardTables, VecSink, compress_dict_tables_as,
-    compress_ratio_dict_tables, compress_ratio_tables, compress_ratio_with_dict_out, finish_vec,
-    get_maximum_output_size, init_dict,
+    STANDARD_SKIP, STANDARD_SMALL_SKIP, STANDARD_TINY, STANDARD_TINY_SKIP, StandardTables, VecSink,
+    compress_dict_tables_as, compress_ratio_dict_tables, compress_ratio_tables,
+    compress_ratio_with_dict_out, finish_vec, get_maximum_output_size, init_dict,
 };
 use lz4rip_core::CompressError;
 use lz4rip_core::SliceSink;
@@ -223,14 +223,14 @@ pub struct DictCompressorN<const N: usize = DEFAULT_DICT_ENTRIES> {
 /// The tag is a niche of the fast tables' pointers, which the fast arm loads
 /// anyway.
 enum DictState<const N: usize> {
-    Fast(DictTables<N, false>),
+    Fast(DictTables<N>),
     Other(Box<OtherDictState<N>>),
 }
 
-/// The standard and ratio profiles' tables. The standard profile's hash 4
-/// bytes, as lz4_flex's, and skip slower below 64 KiB.
+/// The standard and ratio profiles' tables. The standard profile skips
+/// slower and also matches within inputs of up to 128 B.
 enum OtherDictState<const N: usize> {
-    Standard(DictTables<N, true>),
+    Standard(DictTables<N>),
     Ratio(RatioDictTables),
 }
 
@@ -262,9 +262,14 @@ impl<const N: usize> OtherDictState<N> {
         output: &mut [u8],
     ) -> Result<usize, CompressError> {
         match self {
-            OtherDictState::Standard(t) => {
-                t.compress_into_skip::<STANDARD_SMALL_SKIP, STANDARD_SKIP>(dict, input, output)
-            }
+            OtherDictState::Standard(t) if input.len() <= STANDARD_TINY => t
+                .compress_into_skip::<false, STANDARD_TINY_SKIP, STANDARD_SKIP>(
+                    dict, input, output,
+                ),
+            OtherDictState::Standard(t) => t
+                .compress_into_skip::<false, STANDARD_SMALL_SKIP, STANDARD_SKIP>(
+                    dict, input, output,
+                ),
             OtherDictState::Ratio(t) => {
                 ratio_dict_out(t, dict, input, &mut SliceSink::new(output, 0))
             }
@@ -276,9 +281,14 @@ impl<const N: usize> OtherDictState<N> {
     #[inline(never)]
     fn compress_append(&mut self, dict: &[u8], input: &[u8], output: &mut Vec<u8>) -> usize {
         match self {
-            OtherDictState::Standard(t) => {
-                t.compress_append_skip::<STANDARD_SMALL_SKIP, STANDARD_SKIP>(dict, input, output)
-            }
+            OtherDictState::Standard(t) if input.len() <= STANDARD_TINY => t
+                .compress_append_skip::<false, STANDARD_TINY_SKIP, STANDARD_SKIP>(
+                    dict, input, output,
+                ),
+            OtherDictState::Standard(t) => t
+                .compress_append_skip::<false, STANDARD_SMALL_SKIP, STANDARD_SKIP>(
+                    dict, input, output,
+                ),
             OtherDictState::Ratio(t) => {
                 ratio_dict_out(t, dict, input, &mut VecSink::new(output, input)).unwrap()
             }
@@ -287,15 +297,14 @@ impl<const N: usize> OtherDictState<N> {
 }
 
 /// The dictionary hashed once into `pristine`, and the main table.
-struct DictTables<const N: usize, const H4: bool> {
-    table: HashTableU32U16<N, H4>,
-    pristine: HashTableU32U16<N, H4>,
+struct DictTables<const N: usize> {
+    table: HashTableU32U16<N>,
+    pristine: HashTableU32U16<N>,
     main_base: usize,
 }
 
 const _: () = assert!(
-    size_of::<DictState<DEFAULT_DICT_ENTRIES>>()
-        == size_of::<DictTables<DEFAULT_DICT_ENTRIES, false>>()
+    size_of::<DictState<DEFAULT_DICT_ENTRIES>>() == size_of::<DictTables<DEFAULT_DICT_ENTRIES>>()
 );
 
 /// A reusable dict block compressor (owning) with the default 8 KB tables.
@@ -309,31 +318,36 @@ impl<const N: usize> fmt::Debug for DictCompressorN<N> {
     }
 }
 
-impl<const N: usize, const H4: bool> DictTables<N, H4> {
+impl<const N: usize> DictTables<N> {
     fn heap_size(&self) -> usize {
         self.table.heap_size() + self.pristine.heap_size()
     }
 
     /// Tables for `dict`, already trimmed.
     fn new(dict: &[u8]) -> Self {
-        let mut pristine = HashTableU32U16::<N, H4>::new();
+        let mut pristine = HashTableU32U16::<N>::new();
         let mut dict_ref = dict;
         init_dict(&mut pristine, &mut dict_ref);
         DictTables {
-            table: HashTableU32U16::<N, H4>::new(),
+            table: HashTableU32U16::<N>::new(),
             pristine,
             main_base: 1,
         }
     }
 
+    /// Inputs up to 128 B probe only `pristine` if `SMALL_READONLY`.
     #[inline]
-    fn compress_into_skip<const SMALL_SKIP: usize, const LARGE_SKIP: usize>(
+    fn compress_into_skip<
+        const SMALL_READONLY: bool,
+        const SMALL_SKIP: usize,
+        const LARGE_SKIP: usize,
+    >(
         &mut self,
         dict: &[u8],
         input: &[u8],
         output: &mut [u8],
     ) -> Result<usize, CompressError> {
-        compress_dict_tables_as::<N, H4, SMALL_SKIP, LARGE_SKIP, _>(
+        compress_dict_tables_as::<N, SMALL_READONLY, SMALL_SKIP, LARGE_SKIP, _>(
             &mut self.table,
             &mut self.pristine,
             &mut self.main_base,
@@ -344,13 +358,17 @@ impl<const N: usize, const H4: bool> DictTables<N, H4> {
     }
 
     #[inline]
-    fn compress_append_skip<const SMALL_SKIP: usize, const LARGE_SKIP: usize>(
+    fn compress_append_skip<
+        const SMALL_READONLY: bool,
+        const SMALL_SKIP: usize,
+        const LARGE_SKIP: usize,
+    >(
         &mut self,
         dict: &[u8],
         input: &[u8],
         output: &mut Vec<u8>,
     ) -> usize {
-        compress_dict_tables_as::<N, H4, SMALL_SKIP, LARGE_SKIP, _>(
+        compress_dict_tables_as::<N, SMALL_READONLY, SMALL_SKIP, LARGE_SKIP, _>(
             &mut self.table,
             &mut self.pristine,
             &mut self.main_base,
@@ -421,7 +439,7 @@ impl<const N: usize> DictCompressorN<N> {
         let DictCompressorN { dict, state } = self;
         match state {
             DictState::Fast(t) => t
-                .compress_into_skip::<INCREASE_STEPSIZE_BITSHIFT, INCREASE_STEPSIZE_BITSHIFT>(
+                .compress_into_skip::<true, INCREASE_STEPSIZE_BITSHIFT, INCREASE_STEPSIZE_BITSHIFT>(
                     dict, input, output,
                 ),
             DictState::Other(o) => o.compress_into(dict, input, output),
@@ -435,7 +453,7 @@ impl<const N: usize> DictCompressorN<N> {
         let DictCompressorN { dict, state } = self;
         match state {
             DictState::Fast(t) => t
-                .compress_append_skip::<INCREASE_STEPSIZE_BITSHIFT, INCREASE_STEPSIZE_BITSHIFT>(
+                .compress_append_skip::<true, INCREASE_STEPSIZE_BITSHIFT, INCREASE_STEPSIZE_BITSHIFT>(
                     dict, input, output,
                 ),
             DictState::Other(o) => o.compress_append(dict, input, output),

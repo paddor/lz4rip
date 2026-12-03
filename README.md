@@ -130,7 +130,11 @@ let block = comp.compress(input);
 | C lz4 1.10.0 | 47.6% | 507 MB/s | 3332 MB/s | 1022 MB/s |
 | C lz4 1.10.0 HC 2 | 42.1% | 238 MB/s | 2932 MB/s | 485 MB/s |
 
-- `Standard` writes lz4_flex's output below 64 KiB.
+- Below 64 KiB `Standard` hashes 5 bytes where lz4_flex hashes 4: about
+  lz4_flex's size in fewer matches. On 256 B-32 KiB slices it compresses
+  1.3-1.6x and decodes 1.3-1.6x as fast.
+- With a 2 KiB dictionary, `Standard` compresses 64-128 B slices to 82-84%
+  (C lz4: 81-83%), 1.2-1.4x as fast as C lz4.
 - `Ratio` is a one-pass search like C lz4's HC level 2
   ([MID](https://github.com/paddor/lz4rip/blob/main/DESIGN.md#c-lz4s-hc-levels-and-mid)).
 
