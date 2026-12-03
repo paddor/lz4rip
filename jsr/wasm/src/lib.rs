@@ -2,6 +2,11 @@ use std::io::{Read, Write};
 
 use wasm_bindgen::prelude::*;
 
+/// Browser links are slower than WASM compresses: below about 10 MB/s,
+/// `Ratio`'s smaller output finishes compress, transfer and decompress
+/// sooner than `Standard`'s or `Fast`'s.
+const PROFILE: lz4rip::Profile = lz4rip::Profile::Ratio;
+
 const FLAG_HAS_DICTIONARY: u32 = 1 << 0;
 const FLAG_LINKED_BLOCKS: u32 = 1 << 1;
 const FLAG_BLOCK_CHECKSUMS: u32 = 1 << 2;
@@ -15,7 +20,7 @@ pub fn compress_bound(input_len: usize) -> usize {
 
 #[wasm_bindgen]
 pub fn compress(input: &[u8]) -> Vec<u8> {
-    lz4rip::compress(input)
+    PROFILE.compress(input)
 }
 
 #[wasm_bindgen]
@@ -42,7 +47,7 @@ pub fn compress_frame(
         frame_info = frame_info.content_size(Some(input.len() as u64));
     }
 
-    let mut encoder = if flags & FLAG_HAS_DICTIONARY != 0 {
+    let encoder = if flags & FLAG_HAS_DICTIONARY != 0 {
         lz4rip::frame::FrameEncoder::with_dictionary(
             Vec::new(),
             dictionary,
@@ -53,6 +58,7 @@ pub fn compress_frame(
     } else {
         lz4rip::frame::FrameEncoder::with_frame_info(frame_info, Vec::new())
     };
+    let mut encoder = encoder.profile(PROFILE);
     encoder
         .write_all(input)
         .map_err(|e| JsError::new(&format!("{e}")))?;
@@ -82,6 +88,9 @@ pub fn decompress_frame(
     Ok(output)
 }
 
+// wasm-bindgen boxes each `Compressor`, so the plain variant's slack is
+// one allocation's worth.
+#[allow(clippy::large_enum_variant)]
 enum CompressorInner {
     Plain(lz4rip::block::Compressor),
     Dict(lz4rip::block::DictCompressor),
@@ -103,14 +112,16 @@ impl Compressor {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Compressor {
         Compressor {
-            inner: CompressorInner::Plain(lz4rip::block::Compressor::new()),
+            inner: CompressorInner::Plain(lz4rip::block::Compressor::with_profile(PROFILE)),
         }
     }
 
     #[wasm_bindgen(js_name = "withDict")]
     pub fn with_dict(dict: &[u8]) -> Compressor {
         Compressor {
-            inner: CompressorInner::Dict(lz4rip::block::DictCompressor::new(dict)),
+            inner: CompressorInner::Dict(lz4rip::block::DictCompressor::with_profile(
+                dict, PROFILE,
+            )),
         }
     }
 
@@ -149,11 +160,7 @@ impl Decompressor {
         }
     }
 
-    pub fn decompress(
-        &self,
-        input: &[u8],
-        uncompressed_size: usize,
-    ) -> Result<Vec<u8>, JsError> {
+    pub fn decompress(&self, input: &[u8], uncompressed_size: usize) -> Result<Vec<u8>, JsError> {
         let output = self
             .inner
             .decompress(input, uncompressed_size)

@@ -1,5 +1,5 @@
-<svg viewBox="0 0 850 972" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
-<rect x="0" y="0" width="850" height="972" opacity="1" fill="#0D1117" stroke="none"/>
+<svg viewBox="0 0 850 992" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+<rect x="0" y="0" width="850" height="992" opacity="1" fill="#0D1117" stroke="none"/>
 <text x="425" y="22" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="12.096774193548388" opacity="1" fill="#E6EDF3" font-weight="bold">
 12-file Silesia Slice Sweep: LZ4 with a 2 KiB Dictionary (log X, linear Y)
 </text>
@@ -1471,17 +1471,17 @@ lz4 v1.10.0 (C, <tspan fill="#F85149">unsafe</tspan>)
 <text x="281" y="918" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Fast
 </text>
-<polyline fill="none" opacity="1" stroke="#FDB4B4" stroke-width="2" points="428,918 435,918 "/>
-<polyline fill="none" opacity="1" stroke="#FDB4B4" stroke-width="2" points="439,918 446,918 "/>
-<text x="456" y="918" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<polyline fill="none" opacity="1" stroke="#FDB4B4" stroke-width="2" points="253,938 260,938 "/>
+<polyline fill="none" opacity="1" stroke="#FDB4B4" stroke-width="2" points="264,938 271,938 "/>
+<text x="281" y="938" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Standard
 </text>
-<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="78,938 80,938 "/>
-<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="83,938 85,938 "/>
-<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="88,938 90,938 "/>
-<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="93,938 95,938 "/>
-<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="98,938 100,938 "/>
-<text x="106" y="938" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="253,958 255,958 "/>
+<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="258,958 260,958 "/>
+<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="263,958 265,958 "/>
+<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="268,958 270,958 "/>
+<polyline fill="none" opacity="1" stroke="#DC2626" stroke-width="2" points="273,958 275,958 "/>
+<text x="281" y="958" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Ratio
 </text>
 </svg>

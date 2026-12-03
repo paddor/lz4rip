@@ -1,5 +1,5 @@
-<svg viewBox="0 0 850 510" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
-<rect x="0" y="0" width="850" height="510" opacity="1" fill="#0D1117" stroke="none"/>
+<svg viewBox="0 0 850 530" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+<rect x="0" y="0" width="850" height="530" opacity="1" fill="#0D1117" stroke="none"/>
 <text x="425" y="22" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="12.096774193548388" opacity="1" fill="#E6EDF3" font-weight="bold">
 12-file Silesia Slices + Dict 2K: Pipeline @1 GB/s (lower is better)
 </text>
@@ -124,22 +124,22 @@ seconds / GB
 <text x="213" y="444" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4 v1.10.0 (C, dict, <tspan fill="#F85149">unsafe</tspan>)
 </text>
-<rect x="195" y="458" width="12" height="12" opacity="1" fill="#F87171" stroke="none"/>
-<text x="213" y="464" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<rect x="425" y="438" width="12" height="12" opacity="1" fill="#F87171" stroke="none"/>
+<text x="443" y="444" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Fast (dict)
 </text>
-<rect x="425" y="438" width="12" height="12" opacity="1" fill="#FDB4B4" stroke="none"/>
-<text x="443" y="444" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<rect x="425" y="458" width="12" height="12" opacity="1" fill="#FDB4B4" stroke="none"/>
+<text x="443" y="464" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Standard (dict)
 </text>
-<rect x="425" y="458" width="12" height="12" opacity="1" fill="#DC2626" stroke="none"/>
-<text x="443" y="464" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<rect x="425" y="478" width="12" height="12" opacity="1" fill="#DC2626" stroke="none"/>
+<text x="443" y="484" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Ratio (dict)
 </text>
-<text x="215" y="502" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#E6EDF3">
+<text x="215" y="522" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#E6EDF3">
 bright = compress + decompress
 </text>
-<text x="455" y="502" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+<text x="455" y="522" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
 dim = transfer @1 GB/s
 </text>
 </svg>

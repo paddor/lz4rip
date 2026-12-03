@@ -21,6 +21,10 @@
   Silesia slices compress to 82-84% instead of 94-95% (C lz4: 81-83%), up to
   23% slower on the i7-8700B and 9% on the M5, still 1.2-1.4x as fast as
   C lz4.
+- The WASM package (JSR, npm) compresses with the `Ratio` profile: 2-14%
+  smaller output than `Fast`, up to 2x slower. On links up to 5 MB/s it
+  finishes compress, transfer and decompress 1-13% sooner than `Fast` and
+  up to 7% sooner than `Standard` (Node 24, i7-8700B).
 
 ## [0.12.13] - 2026-12-03
 
