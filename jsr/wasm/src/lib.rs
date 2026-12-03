@@ -2,9 +2,10 @@ use std::io::{Read, Write};
 
 use wasm_bindgen::prelude::*;
 
-/// Below about 35 MB/s of bandwidth, `Standard`'s smaller output finishes
-/// compress, transfer and decompress in WASM sooner than `Fast`.
-const PROFILE: lz4rip::Profile = lz4rip::Profile::Standard;
+/// Browser links are slower than WASM compresses: below about 10 MB/s,
+/// `Ratio`'s smaller output finishes compress, transfer and decompress
+/// sooner than `Standard`'s or `Fast`'s.
+const PROFILE: lz4rip::Profile = lz4rip::Profile::Ratio;
 
 const FLAG_HAS_DICTIONARY: u32 = 1 << 0;
 const FLAG_LINKED_BLOCKS: u32 = 1 << 1;

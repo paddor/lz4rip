@@ -2,7 +2,7 @@
 
 Pure Rust LZ4 block and frame codec compiled to WebAssembly. Optimized for small
 messages (<8 KB) in tight loops with dictionary compression. Compresses with
-lz4rip's `Standard` profile, to about C lz4's and lz4_flex's output size.
+lz4rip's `Ratio` profile: 7% smaller output than C lz4's default.
 
 ## Usage
 
