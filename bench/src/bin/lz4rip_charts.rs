@@ -347,7 +347,7 @@ impl Config {
                     LZ4RIP_RATIO_DIM,
                     LineKind::Dotted,
                 ),
-                codec("lz4_flex unsafe", "lz4_flex (unsafe)", 0xf59e0b, 0xc47d08),
+                codec("lz4_flex unsafe", "lz4_flex (unsafe)", 0x16a34a, 0x166534),
                 codec("lz4_flex", "lz4_flex (safe)", 0x4ade80, 0x3aaf60),
                 codec(
                     "C lz4 (dict 2K)",
