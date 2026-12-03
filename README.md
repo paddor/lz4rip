@@ -139,15 +139,27 @@ On the 12 Silesia files, whole, on one i7-8700B core:
 On the Apple M5 (Debian 13 VM) `Standard` compresses them at 1097 MB/s,
 lz4_flex at 936 MB/s and C lz4 at 1022 MB/s, to the same sizes.
 
-Below 64 KiB of input, `Standard` uses lz4_flex's settings and writes its
-output: on 64 B-32 KiB slices of Silesia, the same size to within 0.02%,
-compressed 13-31% faster in one-shot calls and 13-61% faster by a reused
-`Compressor`. From 64 KiB it keeps lz4_flex's 16 KB table but skips
-non-matching input sooner: one more byte per step every 16 misses, where
-lz4_flex waits 32. On the Silesia files that costs 0.7% of size (osdb, the
-worst, 2.8%) and makes compression 17% faster, 3.8x on x-ray (12-bit
-grayscale). A `Compressor` makes each table on the first input that needs
-it, so one that only sees small messages never holds the 16 KB table.
+`Standard` on 256 B-32 KiB slices of Silesia, against lz4_flex 0.14.2
+(default features):
+
+| | i7-8700B | Apple M5 |
+|---|---:|---:|
+| output size | -0.4 to +0.7 points | -0.4 to +0.7 points |
+| compress, one-shot | 1.4-1.6x | 1.3-1.5x |
+| compress, kept `Compressor` | 1.4-2.3x | 1.3-2.2x |
+| decompress | 1.3-1.6x | 1.5-1.6x |
+
+- Below 64 KiB: C lz4's settings (5-byte hash, skip shift 6) and C lz4's
+  size; up to 256 B, shift 5. lz4_flex hashes 4 bytes: more 4-byte matches,
+  which save at most a byte each and make decoding slower.
+- With a 2 KiB dictionary, 64-128 B slices compress to 81-83% of their
+  size, as with C lz4, and faster than C lz4.
+- From 64 KiB: lz4_flex's 16 KB table, skipping non-matching input sooner
+  (one more byte per step every 16 misses; lz4_flex: 32). On the Silesia
+  files 0.7% larger (osdb 2.8%), 17% faster, 3.8x on x-ray (12-bit
+  grayscale).
+- A `Compressor` makes each table on the first input that needs it: one
+  that only sees small messages never holds the 16 KB table.
 
 `Fast` gives up 5-7% of size for more speed, most of all on data that barely
 compresses: x-ray runs at 13.1 GB/s with `Fast`, 5.6 GB/s with `Standard`,

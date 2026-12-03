@@ -27,8 +27,8 @@ Tables are reused across calls where that beats clearing them:
   old entries fail the candidate test.
 - **Dict + input under 64 KB**: a main table for the input, probed first, and
   a read-only pristine table of the dict. Inputs up to 1 KB reuse the main
-  table from a base that advances per call; inputs up to 128 B probe only the
-  pristine table.
+  table from a base that advances per call; with `Fast`, inputs up to 128 B
+  probe only the pristine table.
 - **Dict + input from 64 KB**: a fresh `HashTableU32` seeded from the dict.
 
 Tables are zeroed by writing, not by `calloc`: a fresh `calloc` page faults
@@ -103,8 +103,8 @@ none of this.
 
 The dict is hashed once, every 3rd position, into the pristine table. Each
 input probes its own main table first, then the pristine table, as C lz4 does.
-Inputs up to 128 B skip the main table: from 129 B, indexing the input gives
-smaller output for more time. Dicts over 64 KB are trimmed to their last 64 KB; dicts under 4 bytes are
+With `Fast`, inputs up to 128 B skip the main table: from 129 B, indexing the
+input gives smaller output for more time. Dicts over 64 KB are trimmed to their last 64 KB; dicts under 4 bytes are
 ignored. Dict and no-dict compressors are separate types, so a no-dict one
 carries one table.
 
@@ -118,11 +118,21 @@ types are `Fast` only.
 
 ## Standard profile
 
-Below 64 KiB, `Standard` uses lz4_flex's settings: a 4K-entry `u16` table,
-4-byte hash, skip shift 5. It writes lz4_flex's output. From 64 KiB and for
-frame blocks it uses lz4_flex's 16 KB `u32` table with the 5-byte hash and
-skip shift 4. Its `Compressor` makes each table on first use. Its
-`DictCompressor` uses the default's dictionary tables with the 4-byte hash.
+| Input (with dict) | Table | Hash | `SKIP` |
+|---|---|---|---:|
+| up to 256 B, no dict | 4K x `u16` (8 KB) | 5 bytes | 5 |
+| below 64 KiB | 4K x `u16` (8 KB) | 5 bytes | 6 |
+| from 64 KiB, frame blocks | 4K x `u32` (16 KB) | 5 bytes | 4 |
+
+Below 64 KiB these are C lz4's settings, except that inputs up to 256 B
+skip faster: they barely compress, and the slower skip cost more time than
+it saved bytes. lz4_flex hashes 4 bytes there, which
+finds 4-byte matches. Each saves at most a byte and costs the decoder a
+sequence, so `Standard` writes about lz4_flex's size in fewer, longer
+matches. From 64 KiB the table is lz4_flex's, with a faster skip. Its
+`Compressor` makes each table on first use. Its `DictCompressor` uses the
+default's dictionary tables, but also searches inputs of up to 128 B, which
+the default matches only against the dictionary.
 
 ## Ratio profile
 

@@ -127,8 +127,7 @@ fn standard_between_fast_and_ratio_on_text() {
 }
 
 /// From 64 KiB, Standard writes about what lz4_flex writes: the same 16 KB
-/// table, with a faster skip (1.2% more on this word list, 0.7% on Silesia). (Below 64 KiB it hashes 5 bytes where lz4_flex
-/// hashes 4, which this word list favors.)
+/// table, with a faster skip (1.2% more on this word list, 0.7% on Silesia).
 #[test]
 fn standard_within_two_percent_of_lz4_flex_from_64k() {
     for len in [65_536, 200_000, 600_000] {
@@ -194,18 +193,35 @@ fn compressor_profiles_match_their_types() {
     assert_eq!(fast.heap_size(), new.heap_size());
 }
 
-/// Below 64 KiB, Standard uses lz4_flex's table, hash and skip shift.
+/// Below 64 KiB, Standard hashes 5 bytes where lz4_flex hashes 4. It skips
+/// 4-byte matches, which save at most a byte each, so it writes about
+/// lz4_flex's size on Silesia in fewer sequences. This word list repeats
+/// short words, which favors 4-byte matches: 4.4% more at 65,000 B.
 #[test]
-fn standard_matches_lz4_flex_below_64k() {
-    for len in [13, 100, 1000, 4096, 30_000, 65_000] {
-        for input in [words(len, 44), noise(len, 45)] {
-            assert_eq!(
-                Profile::Standard.compress(&input),
-                lz4_flex_upstream::block::compress(&input),
-                "len {len}"
-            );
-        }
+fn standard_within_five_percent_of_lz4_flex_below_64k() {
+    for len in [1000, 4096, 30_000, 65_000] {
+        let input = words(len, 44);
+        let standard = Profile::Standard.compress(&input).len();
+        let flex = lz4_flex_upstream::block::compress(&input).len();
+        assert!(
+            standard * 100 <= flex * 105,
+            "len {len}: standard {standard}, lz4_flex {flex}"
+        );
     }
+}
+
+/// A standard dict compressor also matches within inputs of up to 128 B,
+/// where the fast one probes only the dictionary.
+#[test]
+fn standard_dict_matches_within_small_inputs() {
+    let dict = words(2_000, 21);
+    let half = noise(60, 49);
+    let input = [&half[..], &half[..]].concat();
+    let fast = DictCompressor::new(&dict).compress(&input).len();
+    let standard = DictCompressor::with_profile(&dict, Profile::Standard)
+        .compress(&input)
+        .len();
+    assert!(standard + 40 < fast, "standard {standard}, fast {fast}");
 }
 
 /// A standard compressor makes its 8 KB table on its first input below
