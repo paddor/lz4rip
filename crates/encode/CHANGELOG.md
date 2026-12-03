@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- MSRV is 1.88 (was 1.89). Nothing needed 1.89: let chains and `as_chunks`
+  are stable since 1.88.
+
 ## [0.10.23] - 2026-12-03
 
 ### Changed
