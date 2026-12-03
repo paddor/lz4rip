@@ -1,5 +1,5 @@
-<svg viewBox="0 0 850 510" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
-<rect x="0" y="0" width="850" height="510" opacity="1" fill="#0D1117" stroke="none"/>
+<svg viewBox="0 0 850 530" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+<rect x="0" y="0" width="850" height="530" opacity="1" fill="#0D1117" stroke="none"/>
 <text x="425" y="22" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="12.096774193548388" opacity="1" fill="#E6EDF3" font-weight="bold">
 12-file Silesia Slices: Compressor Reuse: Pipeline @1 GB/s (lower is better)
 </text>
@@ -38,9 +38,9 @@ seconds / GB
 <rect x="120" y="278" width="16" height="124" opacity="1" fill="#DC2626" stroke="none"/>
 <rect x="120" y="213" width="16" height="65" opacity="1" fill="#991B1B" stroke="none"/>
 <rect x="120" y="186" width="16" height="27" opacity="1" fill="#DC2626" stroke="none"/>
-<rect x="136" y="229" width="16" height="173" opacity="1" fill="#F59E0B" stroke="none"/>
-<rect x="136" y="163" width="16" height="66" opacity="1" fill="#C47D08" stroke="none"/>
-<rect x="136" y="137" width="16" height="26" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="136" y="229" width="16" height="173" opacity="1" fill="#16A34A" stroke="none"/>
+<rect x="136" y="163" width="16" height="66" opacity="1" fill="#166534" stroke="none"/>
+<rect x="136" y="137" width="16" height="26" opacity="1" fill="#16A34A" stroke="none"/>
 <rect x="152" y="192" width="16" height="210" opacity="1" fill="#4ADE80" stroke="none"/>
 <rect x="152" y="127" width="16" height="65" opacity="1" fill="#3AAF60" stroke="none"/>
 <rect x="152" y="100" width="16" height="27" opacity="1" fill="#4ADE80" stroke="none"/>
@@ -59,9 +59,9 @@ seconds / GB
 <rect x="249" y="237" width="16" height="165" opacity="1" fill="#DC2626" stroke="none"/>
 <rect x="249" y="174" width="16" height="63" opacity="1" fill="#991B1B" stroke="none"/>
 <rect x="249" y="149" width="16" height="25" opacity="1" fill="#DC2626" stroke="none"/>
-<rect x="265" y="235" width="16" height="167" opacity="1" fill="#F59E0B" stroke="none"/>
-<rect x="265" y="172" width="16" height="63" opacity="1" fill="#C47D08" stroke="none"/>
-<rect x="265" y="146" width="16" height="26" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="265" y="235" width="16" height="167" opacity="1" fill="#16A34A" stroke="none"/>
+<rect x="265" y="172" width="16" height="63" opacity="1" fill="#166534" stroke="none"/>
+<rect x="265" y="146" width="16" height="26" opacity="1" fill="#16A34A" stroke="none"/>
 <rect x="281" y="195" width="16" height="207" opacity="1" fill="#4ADE80" stroke="none"/>
 <rect x="281" y="131" width="16" height="64" opacity="1" fill="#3AAF60" stroke="none"/>
 <rect x="281" y="105" width="16" height="26" opacity="1" fill="#4ADE80" stroke="none"/>
@@ -80,9 +80,9 @@ seconds / GB
 <rect x="378" y="231" width="16" height="171" opacity="1" fill="#DC2626" stroke="none"/>
 <rect x="378" y="171" width="16" height="60" opacity="1" fill="#991B1B" stroke="none"/>
 <rect x="378" y="144" width="16" height="27" opacity="1" fill="#DC2626" stroke="none"/>
-<rect x="394" y="233" width="16" height="169" opacity="1" fill="#F59E0B" stroke="none"/>
-<rect x="394" y="173" width="16" height="60" opacity="1" fill="#C47D08" stroke="none"/>
-<rect x="394" y="145" width="16" height="28" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="394" y="233" width="16" height="169" opacity="1" fill="#16A34A" stroke="none"/>
+<rect x="394" y="173" width="16" height="60" opacity="1" fill="#166534" stroke="none"/>
+<rect x="394" y="145" width="16" height="28" opacity="1" fill="#16A34A" stroke="none"/>
 <rect x="410" y="191" width="16" height="211" opacity="1" fill="#4ADE80" stroke="none"/>
 <rect x="410" y="131" width="16" height="60" opacity="1" fill="#3AAF60" stroke="none"/>
 <rect x="410" y="101" width="16" height="30" opacity="1" fill="#4ADE80" stroke="none"/>
@@ -101,9 +101,9 @@ seconds / GB
 <rect x="507" y="230" width="16" height="172" opacity="1" fill="#DC2626" stroke="none"/>
 <rect x="507" y="175" width="16" height="55" opacity="1" fill="#991B1B" stroke="none"/>
 <rect x="507" y="146" width="16" height="29" opacity="1" fill="#DC2626" stroke="none"/>
-<rect x="523" y="233" width="16" height="169" opacity="1" fill="#F59E0B" stroke="none"/>
-<rect x="523" y="178" width="16" height="55" opacity="1" fill="#C47D08" stroke="none"/>
-<rect x="523" y="145" width="16" height="33" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="523" y="233" width="16" height="169" opacity="1" fill="#16A34A" stroke="none"/>
+<rect x="523" y="178" width="16" height="55" opacity="1" fill="#166534" stroke="none"/>
+<rect x="523" y="145" width="16" height="33" opacity="1" fill="#16A34A" stroke="none"/>
 <rect x="539" y="195" width="17" height="207" opacity="1" fill="#4ADE80" stroke="none"/>
 <rect x="539" y="139" width="17" height="56" opacity="1" fill="#3AAF60" stroke="none"/>
 <rect x="539" y="105" width="17" height="34" opacity="1" fill="#4ADE80" stroke="none"/>
@@ -122,9 +122,9 @@ seconds / GB
 <rect x="636" y="235" width="16" height="167" opacity="1" fill="#DC2626" stroke="none"/>
 <rect x="636" y="179" width="16" height="56" opacity="1" fill="#991B1B" stroke="none"/>
 <rect x="636" y="150" width="16" height="29" opacity="1" fill="#DC2626" stroke="none"/>
-<rect x="652" y="240" width="17" height="162" opacity="1" fill="#F59E0B" stroke="none"/>
-<rect x="652" y="184" width="17" height="56" opacity="1" fill="#C47D08" stroke="none"/>
-<rect x="652" y="151" width="17" height="33" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="652" y="240" width="17" height="162" opacity="1" fill="#16A34A" stroke="none"/>
+<rect x="652" y="184" width="17" height="56" opacity="1" fill="#166534" stroke="none"/>
+<rect x="652" y="151" width="17" height="33" opacity="1" fill="#16A34A" stroke="none"/>
 <rect x="669" y="204" width="16" height="198" opacity="1" fill="#4ADE80" stroke="none"/>
 <rect x="669" y="148" width="16" height="56" opacity="1" fill="#3AAF60" stroke="none"/>
 <rect x="669" y="113" width="16" height="35" opacity="1" fill="#4ADE80" stroke="none"/>
@@ -143,9 +143,9 @@ seconds / GB
 <rect x="765" y="244" width="17" height="158" opacity="1" fill="#DC2626" stroke="none"/>
 <rect x="765" y="190" width="17" height="54" opacity="1" fill="#991B1B" stroke="none"/>
 <rect x="765" y="165" width="17" height="25" opacity="1" fill="#DC2626" stroke="none"/>
-<rect x="782" y="238" width="16" height="164" opacity="1" fill="#F59E0B" stroke="none"/>
-<rect x="782" y="184" width="16" height="54" opacity="1" fill="#C47D08" stroke="none"/>
-<rect x="782" y="150" width="16" height="34" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="782" y="238" width="16" height="164" opacity="1" fill="#16A34A" stroke="none"/>
+<rect x="782" y="184" width="16" height="54" opacity="1" fill="#166534" stroke="none"/>
+<rect x="782" y="150" width="16" height="34" opacity="1" fill="#16A34A" stroke="none"/>
 <rect x="798" y="205" width="16" height="197" opacity="1" fill="#4ADE80" stroke="none"/>
 <rect x="798" y="150" width="16" height="55" opacity="1" fill="#3AAF60" stroke="none"/>
 <rect x="798" y="113" width="16" height="37" opacity="1" fill="#4ADE80" stroke="none"/>
@@ -156,19 +156,19 @@ seconds / GB
 <text x="98" y="444" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4 v1.10.0 (C, <tspan fill="#F85149">unsafe</tspan>)
 </text>
-<rect x="80" y="458" width="12" height="12" opacity="1" fill="#F87171" stroke="none"/>
-<text x="98" y="464" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<rect x="310" y="438" width="12" height="12" opacity="1" fill="#F87171" stroke="none"/>
+<text x="328" y="444" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Fast (safe)
 </text>
-<rect x="310" y="438" width="12" height="12" opacity="1" fill="#FDB4B4" stroke="none"/>
-<text x="328" y="444" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<rect x="310" y="458" width="12" height="12" opacity="1" fill="#FDB4B4" stroke="none"/>
+<text x="328" y="464" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Standard (safe)
 </text>
-<rect x="310" y="458" width="12" height="12" opacity="1" fill="#DC2626" stroke="none"/>
-<text x="328" y="464" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
+<rect x="310" y="478" width="12" height="12" opacity="1" fill="#DC2626" stroke="none"/>
+<text x="328" y="484" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4rip Ratio (safe)
 </text>
-<rect x="540" y="438" width="12" height="12" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="540" y="438" width="12" height="12" opacity="1" fill="#16A34A" stroke="none"/>
 <text x="558" y="444" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4_flex v0.14.2 (<tspan fill="#F85149">unsafe</tspan>)
 </text>
@@ -176,10 +176,10 @@ lz4_flex v0.14.2 (<tspan fill="#F85149">unsafe</tspan>)
 <text x="558" y="464" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3">
 lz4_flex v0.14.2 (safe)
 </text>
-<text x="215" y="502" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#E6EDF3">
+<text x="215" y="522" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#E6EDF3">
 bright = compress + decompress
 </text>
-<text x="455" y="502" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
+<text x="455" y="522" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#7D8590">
 dim = transfer @1 GB/s
 </text>
 </svg>
