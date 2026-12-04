@@ -206,6 +206,9 @@ pub struct FrameEncoder<W: io::Write> {
     failed: bool,
     data_to_frame_written: bool,
     frame_info: FrameInfo,
+    /// Set when the encoder was made with [`BlockSize::Auto`]: each frame
+    /// picks its block size from its first write.
+    auto_block_size: bool,
     dict: Vec<u8>,
 }
 
@@ -266,6 +269,7 @@ impl<W: io::Write> FrameEncoder<W> {
             is_frame_open: false,
             failed: false,
             data_to_frame_written: false,
+            auto_block_size: frame_info.block_size == BlockSize::Auto,
             frame_info,
             src_start: 0,
             src_end: 0,
@@ -415,7 +419,7 @@ impl<W: io::Write> FrameEncoder<W> {
     }
 
     fn begin_frame(&mut self, buf_len: usize) -> io::Result<()> {
-        if self.frame_info.block_size == BlockSize::Auto {
+        if self.auto_block_size {
             self.frame_info.block_size = BlockSize::from_buf_length(buf_len);
         }
         let mut frame_info_buffer = [0u8; MAX_FRAME_INFO_SIZE];
@@ -743,6 +747,7 @@ impl<W: fmt::Debug + io::Write> fmt::Debug for FrameEncoder<W> {
         f.debug_struct("FrameEncoder")
             .field("w", &self.w)
             .field("frame_info", &self.frame_info)
+            .field("auto_block_size", &self.auto_block_size)
             .field("is_frame_open", &self.is_frame_open)
             .field("content_hasher", &self.content_hasher)
             .field("content_len", &self.content_len)

@@ -1011,7 +1011,7 @@ fn kept_encoder_matches_fresh() {
     ];
     for profile in [Profile::Fast, Profile::Standard, Profile::Ratio] {
         for mode in [BlockMode::Independent, BlockMode::Linked] {
-            for size in [BlockSize::Max64KB, BlockSize::Max256KB] {
+            for size in [BlockSize::Auto, BlockSize::Max64KB, BlockSize::Max256KB] {
                 let info = FrameInfo::new().block_size(size).block_mode(mode);
                 let mut kept = FrameEncoder::with_frame_info(info, Vec::new()).profile(profile);
                 for (i, data) in frames.iter().enumerate() {

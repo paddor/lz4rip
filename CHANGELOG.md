@@ -29,6 +29,9 @@
 
 - A kept `FrameEncoder` with linked blocks panicked on the next frame after
   a frame longer than its block size plus 64 KiB.
+- A kept `FrameEncoder` made with `BlockSize::Auto` picks each frame's block
+  size from that frame's first write. It kept the first frame's, so a 1 KB
+  frame after a 300 KB one declared 4 MiB blocks.
 
 ## [0.12.14] - 2026-12-03
 

@@ -37,7 +37,8 @@ pub(crate) const BLOCK_INFO_SIZE: usize = 4;
 #[derive(Default)]
 pub enum BlockSize {
     /// Detect optimal block size from the first write. Resolved automatically
-    /// by [`super::FrameEncoder`] before the first block is written.
+    /// by [`super::FrameEncoder`] before the first block is written, again
+    /// for each frame.
     #[default]
     Auto = 0,
     /// The default block size.
