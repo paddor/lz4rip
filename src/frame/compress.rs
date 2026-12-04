@@ -122,6 +122,20 @@ impl CompressionTable {
     }
 }
 
+/// The encoder's table for `profile`, made by the first block that needs it
+/// and cleared when a previous frame may have left entries in it.
+fn block_table<'a>(
+    table: &'a mut Option<CompressionTable>,
+    dirty: &mut bool,
+    profile: Profile,
+) -> &'a mut CompressionTable {
+    let table = table.get_or_insert_with(|| CompressionTable::new(profile));
+    if core::mem::take(dirty) {
+        table.clear();
+    }
+    table
+}
+
 /// A writer for compressing a LZ4 stream.
 ///
 /// This `FrameEncoder` wraps any other writer that implements `io::Write`.
@@ -184,6 +198,10 @@ pub struct FrameEncoder<W: io::Write> {
     /// freed after them: it is allocated last, so it sits at the heap top,
     /// and freeing it first made glibc trim the heap twice per frame.
     compression_table: Option<CompressionTable>,
+    /// Set when a frame starts after one that may have used the table. The
+    /// next block that uses it clears it first, so frames that never do
+    /// (one small independent block) skip the clear.
+    table_dirty: bool,
     is_frame_open: bool,
     failed: bool,
     data_to_frame_written: bool,
@@ -240,6 +258,7 @@ impl<W: io::Write> FrameEncoder<W> {
             src: Vec::new(),
             w: wtr,
             compression_table: None,
+            table_dirty: false,
             profile: Profile::Fast,
             content_hasher: XxHash32::with_seed(0),
             content_len: 0,
@@ -301,6 +320,7 @@ impl<W: io::Write> FrameEncoder<W> {
     pub fn profile(mut self, profile: Profile) -> Self {
         self.profile = profile;
         self.compression_table = None;
+        self.table_dirty = false;
         self
     }
 
@@ -411,9 +431,7 @@ impl<W: io::Write> FrameEncoder<W> {
             self.ext_dict_offset = 0;
             self.ext_dict_len = 0;
             self.content_hasher = XxHash32::with_seed(0);
-            if let Some(table) = &mut self.compression_table {
-                table.clear();
-            }
+            self.table_dirty = self.compression_table.is_some();
         }
         self.is_frame_open = true;
         Ok(())
@@ -463,16 +481,12 @@ impl<W: io::Write> FrameEncoder<W> {
                 ),
                 _ => compress_into_sink_with_dict::<true>(src, &mut BlockSink(sink), &self.dict),
             }
-        } else if independent
-            && first_frame_block
-            && self.compression_table.is_none()
-            && src.len() < u16::MAX as usize
-        {
+        } else if independent && first_frame_block && src.len() < u16::MAX as usize {
             // A frame's first independent block under 64 KiB compresses as
             // the block API does: its small-input tables are faster and find
-            // more matches, and a frame of one block allocates no table of
-            // its own. Later blocks share one table, which they need not
-            // clear.
+            // more matches, a frame of one block allocates no table of its
+            // own, and a kept encoder writes what a fresh one does. Later
+            // blocks share one table, which they need not clear.
             match self.profile {
                 Profile::Ratio => {
                     compress_ratio_into_sink_with_dict::<false>(src, &mut { sink }, b"")
@@ -487,10 +501,7 @@ impl<W: io::Write> FrameEncoder<W> {
             let (start, offset) = (self.src_start, self.src_stream_offset);
             let profile = self.profile;
             let sink = &mut { sink };
-            match self
-                .compression_table
-                .get_or_insert_with(|| CompressionTable::new(profile))
-            {
+            match block_table(&mut self.compression_table, &mut self.table_dirty, profile) {
                 CompressionTable::Fast(t) => compress_into_sink_with_table::<true, true, false, _>(
                     input, start, sink, t, ext_dict, offset,
                 ),
@@ -506,12 +517,30 @@ impl<W: io::Write> FrameEncoder<W> {
         } else {
             let (start, offset) = (self.src_start, self.src_stream_offset);
             let profile = self.profile;
-            let table = self
-                .compression_table
-                .get_or_insert_with(|| CompressionTable::new(profile));
+            let table = block_table(&mut self.compression_table, &mut self.table_dirty, profile);
             if start == 0 && profile != Profile::Ratio {
                 let sink = &mut BlockSink(sink);
+                // A frame's first block finds the table clean at offset 0. An
+                // independent block from 64 KiB clears it, which costs little
+                // next to compressing the block. From a clean table, the loop
+                // without stream offsets writes the same bytes in fewer
+                // instructions.
+                debug_assert!(!first_frame_block || offset == 0);
+                let clean = first_frame_block || (independent && src.len() >= u16::MAX as usize);
+                if clean && !first_frame_block {
+                    table.clear();
+                }
                 match table {
+                    CompressionTable::Fast(t) if clean => {
+                        compress_into_sink_with_table::<false, false, false, _>(
+                            input, 0, sink, t, b"", 0,
+                        )
+                    }
+                    CompressionTable::Standard(t) if clean => {
+                        compress_standard_into_sink_with_table::<false, false, _>(
+                            input, 0, sink, t, b"", 0,
+                        )
+                    }
                     CompressionTable::Fast(t) => {
                         compress_into_sink_with_table::<false, true, false, _>(
                             input, start, sink, t, b"", offset,
@@ -566,10 +595,12 @@ impl<W: io::Write> FrameEncoder<W> {
             && !self.dict.is_empty()
             && first_frame_block
         {
-            let profile = self.profile;
-            self.compression_table
-                .get_or_insert_with(|| CompressionTable::new(profile))
-                .seed(src, self.src_stream_offset);
+            block_table(
+                &mut self.compression_table,
+                &mut self.table_dirty,
+                self.profile,
+            )
+            .seed(src, self.src_stream_offset);
         }
 
         let mut block_info_buffer = [0u8; BLOCK_INFO_SIZE];

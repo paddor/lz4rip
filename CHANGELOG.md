@@ -6,6 +6,18 @@
 
 - MSRV is 1.88 (was 1.89). Nothing needed 1.89: let chains and `as_chunks`
   are stable since 1.88.
+- `FrameEncoder` compresses a frame's first block, and independent blocks
+  from 64 KiB, from a clean table without stream offsets, as the block API
+  does. The perf gate's multi-block `Fast` and `Standard` frames compress
+  9-21% faster on the i7-8700B and 11-17% on the Apple M5; Arrow-like
+  `Decimal128` columns 13-28%, x-ray with `Standard` 31-39%, 64 KiB blocks
+  of random bytes 14%. Linked and `Ratio` frames are unchanged. Blocks after
+  the first can come out a few bytes different: they now index their first
+  position.
+- A kept `FrameEncoder` writes each frame as a fresh one does. It clears its
+  table only when a frame uses it, and a frame's first independent block
+  under 64 KiB takes the block API's small-input path even when the encoder
+  already has a table.
 
 ### Fixed
 
