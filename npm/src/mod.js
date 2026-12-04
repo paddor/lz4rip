@@ -131,8 +131,8 @@ export function initSyncFromBytes(bytes) {
   finishInitialization(new WebAssembly.Module(bytes));
 }
 
-export function compress(input) {
-  return wasmCompress(input);
+export function compress(input, profile) {
+  return wasmCompress(input, profile);
 }
 
 export function decompress(input, uncompressedSize) {
@@ -146,7 +146,7 @@ export function compressFrame(input, options) {
     (options?.blockChecksums === true ? FRAME_FLAG_BLOCK_CHECKSUMS : 0) |
     (options?.contentChecksum === true ? FRAME_FLAG_CONTENT_CHECKSUM : 0) |
     (options?.contentSize === true ? FRAME_FLAG_CONTENT_SIZE : 0);
-  return wasmCompressFrame(input, dict.bytes, dict.id, flags);
+  return wasmCompressFrame(input, dict.bytes, dict.id, flags, options?.profile);
 }
 
 export function decompressFrame(input, options) {

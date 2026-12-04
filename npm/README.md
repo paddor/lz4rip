@@ -2,7 +2,7 @@
 
 Pure Rust LZ4 block and frame codec compiled to WebAssembly. Optimized for small
 messages (<8 KB) in tight loops with dictionary compression. Compresses with
-lz4rip's `Ratio` profile: 7% smaller output than C lz4's default.
+lz4rip's `Standard` profile by default, at about C lz4's output size.
 
 ## Usage
 
@@ -14,6 +14,23 @@ await init();
 const data = new TextEncoder().encode("hello world".repeat(1000));
 const compressed = compress(data);
 const original = decompress(compressed, data.length);
+```
+
+`compress`, `compressFrame` and `Compressor` take a profile. `"ratio"` pays when
+a slow link or storage is what you wait for, `"fast"` when compression is.
+
+| Profile                | Output vs `"standard"` | Compress speed vs `"standard"` |
+| ---------------------- | ---------------------- | ------------------------------ |
+| `"standard"` (default) | about C lz4's          | 230-670 MB/s, x-ray 1540 MB/s  |
+| `"ratio"`              | up to 13% smaller      | 0.7-1.1x, x-ray 0.2x           |
+| `"fast"`               | up to 13% larger       | 1.0-1.3x                       |
+
+Node 24, one core of an i7-8700B: Silesia files, JSON messages, a glTF mesh.
+
+```js
+const small = compress(data, "ratio");
+const frame = compressFrame(data, { profile: "fast" });
+const compressor = new Compressor("ratio");
 ```
 
 LZ4 frames carry their own metadata, so the decoder needs no size:

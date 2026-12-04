@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- The WASM package (JSR, npm) takes a compression profile: `compress(data,
+  profile)`, `new Compressor(profile)`, `Compressor.withDict(dict, profile)`
+  and `compressFrame(data, { profile })` accept `"fast"`, `"standard"` or
+  `"ratio"`. An unknown profile throws.
+
+### Changed
+
+- The WASM package compresses with `"standard"` by default, not `"ratio"`.
+  In Node 24 on an i7-8700B it compresses Silesia files 1.1-1.5x faster
+  (x-ray 4.7x) for 1.5-15% larger output. JSON messages and a glTF mesh
+  stay within 1% in size, at 0.9-1.2x the speed. Pass `"ratio"` for the
+  old output.
+
 ## [0.12.15] - 2026-12-04
 
 ### Changed

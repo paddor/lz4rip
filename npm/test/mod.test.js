@@ -134,6 +134,48 @@ test("stateful contexts without a dictionary", () => {
   decompressor.free();
 });
 
+test("profiles round-trip; the default is standard", () => {
+  const lines = [];
+  for (let i = 0; i < 2000; i++) {
+    const level = i % 3 ? "INFO" : "WARN";
+    lines.push(`{"id":${i * 7919 % 10007},"level":"${level}","ms":${i % 97}}`);
+  }
+  const data = encode(lines.join("\n"));
+  const dict = data.subarray(0, 2048);
+  const sizes = {};
+  for (const profile of ["fast", "standard", "ratio"]) {
+    const block = compress(data, profile);
+    assert.deepEqual(decompress(block, data.length), data);
+    sizes[profile] = block.length;
+    const compressor = new Compressor(profile);
+    assert.deepEqual(compressor.compress(data), block);
+    compressor.free();
+    const dictCompressor = Compressor.withDict(dict, profile);
+    const decompressor = Decompressor.withDict(dict);
+    const small = data.subarray(4096, 4096 + 300);
+    assert.deepEqual(
+      decompressor.decompress(dictCompressor.compress(small), small.length),
+      small,
+    );
+    dictCompressor.free();
+    decompressor.free();
+    const frame = compressFrame(data, { profile });
+    assert.deepEqual(decompressFrame(frame), data);
+  }
+  assert.deepEqual(compress(data), compress(data, "standard"));
+  assert.deepEqual(
+    compressFrame(data),
+    compressFrame(data, { profile: "standard" }),
+  );
+  assert.ok(sizes.ratio < sizes.standard && sizes.standard < sizes.fast);
+  assert.throws(() => compress(data, "slow"), /profile must be/);
+  assert.throws(() => new Compressor("slow"), /profile must be/);
+  assert.throws(
+    () => compressFrame(data, { profile: "slow" }),
+    /profile must be/,
+  );
+});
+
 test("package layout serves the WASM next to the resolved entry", () => {
   // Consumers such as OMQ.ts load the bytes this way in Node.
   const require = createRequire(import.meta.url);

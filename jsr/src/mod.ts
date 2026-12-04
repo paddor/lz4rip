@@ -14,6 +14,15 @@
  * const original = decompress(compressed, data.length);
  * ```
  *
+ * `compress`, `compressFrame` and `Compressor` take a profile: `"standard"`
+ * (the default, about C lz4's size), `"ratio"` (smallest output) or `"fast"`
+ * (fastest):
+ *
+ * ```ts
+ * const small = compress(data, "ratio");
+ * const frame = compressFrame(data, { profile: "fast" });
+ * ```
+ *
  * Reusable contexts amortize internal allocations across calls:
  *
  * ```ts
@@ -132,6 +141,12 @@ export const DictTrainer: typeof Wasm.DictTrainer = _DictTrainer;
 /** Type alias for {@linkcode DictTrainer} instances. */
 export type DictTrainer = Wasm.DictTrainer;
 
+/**
+ * Compression profile: `"standard"` (default) writes about C lz4's size,
+ * `"ratio"` the smallest output, `"fast"` the fastest.
+ */
+export type Profile = "fast" | "standard" | "ratio";
+
 export interface DictionaryOptions {
   /** 32-bit dictionary identifier stored in LZ4 frame headers. */
   id: number;
@@ -148,6 +163,8 @@ export interface FrameOptions {
   contentChecksum?: boolean;
   /** Store the total uncompressed content size in the frame header. */
   contentSize?: boolean;
+  /** Compression profile (default `"standard"`). */
+  profile?: Profile;
 }
 
 export interface FrameDecompressOptions {
@@ -295,6 +312,7 @@ export function initSyncFromBytes(bytes: BufferSource): void {
  * Compress data using LZ4 block format.
  *
  * @param input The data to compress.
+ * @param profile Compression profile (default `"standard"`).
  * @returns Compressed LZ4 block as a `Uint8Array`.
  *
  * @example
@@ -302,8 +320,8 @@ export function initSyncFromBytes(bytes: BufferSource): void {
  * const compressed = compress(data);
  * ```
  */
-export function compress(input: Uint8Array): Uint8Array {
-  return wasmCompress(input);
+export function compress(input: Uint8Array, profile?: Profile): Uint8Array {
+  return wasmCompress(input, profile);
 }
 
 /**
@@ -346,6 +364,7 @@ export function compressFrame(
     dict.bytes,
     dict.id,
     flags,
+    options?.profile,
   );
 }
 
