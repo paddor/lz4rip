@@ -490,7 +490,7 @@ impl<W: io::Write> FrameEncoder<W> {
             // the block API does: its small-input tables are faster and find
             // more matches, a frame of one block allocates no table of its
             // own, and a kept encoder writes what a fresh one does. Later
-            // blocks share one table, which they need not clear.
+            // blocks use the encoder's table.
             match self.profile {
                 Profile::Ratio => {
                     compress_ratio_into_sink_with_dict::<false>(src, &mut { sink }, b"")

@@ -19,7 +19,7 @@ const RESERVE_EXPANSION: usize = 16;
 /// decodes into at most this many times its length, unless more of the
 /// output buffer is zeroed already. A new decoder zeroes its buffer up to the
 /// limit, and zeroing 64 KiB took longer than decoding a 4 KiB block. A
-/// block that decodes to more is decoded again with the full limit. 8x
+/// block that decodes to more is decoded again (see `retry_limit`). 8x
 /// covered every Silesia slice up to 16 KiB; 4x missed often enough on xml
 /// and nci to be slower. A limit past half the block size takes the whole
 /// block (see [`fill_up`]).
