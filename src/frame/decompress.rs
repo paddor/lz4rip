@@ -6,7 +6,7 @@ use super::header::{
     BlockInfo, BlockMode, FrameInfo, MAGIC_NUMBER_SIZE, MAX_FRAME_INFO_SIZE, MIN_FRAME_INFO_SIZE,
 };
 use lz4rip_core::{DecompressError, SliceSink, WINDOW_SIZE};
-use lz4rip_decode::decompress_into_sink_with_dict;
+use lz4rip_decode::{decoded_len, decompress_into_sink_with_dict};
 
 /// `read_to_end` trusts a frame's declared content size for up to this many
 /// times the output the frame has decoded, and for all of it once that is
@@ -19,7 +19,7 @@ const RESERVE_EXPANSION: usize = 16;
 /// decodes into at most this many times its length, unless more of the
 /// output buffer is zeroed already. A new decoder zeroes its buffer up to the
 /// limit, and zeroing 64 KiB took longer than decoding a 4 KiB block. A
-/// block that decodes to more is decoded again with the full limit. 8x
+/// block that decodes to more is decoded again (see `retry_limit`). 8x
 /// covered every Silesia slice up to 16 KiB; 4x missed often enough on xml
 /// and nci to be slower. A limit past half the block size takes the whole
 /// block (see [`fill_up`]).
@@ -476,6 +476,23 @@ impl<R: io::Read> FrameDecoder<R> {
         .min(max_block_size)
     }
 
+    /// The next decode limit for the compressed block in `src[..len]`, which
+    /// did not decode within `limit`. The first retry takes the block's exact
+    /// decoded length from a scan of its sequences, so a block that decodes
+    /// to many times its length zeroes only that, not the whole block size
+    /// (a 4 MiB block size cost a 512 B block 4 MiB of zeroing). A block the
+    /// scan rejects, or that fails again, gets the block size, so errors
+    /// match an unlimited decode.
+    fn retry_limit(&self, len: usize, limit: usize, max_block_size: usize, retried: bool) -> usize {
+        if retried {
+            return max_block_size;
+        }
+        match decoded_len(&self.src[..len], max_block_size) {
+            Some(exact) if exact > limit => exact,
+            _ => max_block_size,
+        }
+    }
+
     /// Checks a frame's end mark: its declared length and content checksum.
     fn end_frame(&mut self, frame_info: &FrameInfo) -> io::Result<()> {
         if let Some(expected) = frame_info.content_size
@@ -563,9 +580,13 @@ impl<R: io::Read> FrameDecoder<R> {
                     len,
                     self.dst.len().saturating_sub(self.dst_start),
                 );
+                let mut retried = false;
                 let decomp_size = loop {
                     match self.decompress_block(len, limit) {
-                        Err(_) if limit < max_block_size => limit = max_block_size,
+                        Err(_) if limit < max_block_size => {
+                            limit = self.retry_limit(len, limit, max_block_size, retried);
+                            retried = true;
+                        }
                         result => break result,
                     }
                 }
@@ -716,6 +737,7 @@ impl<R: io::Read> FrameDecoder<R> {
             _ => (pos, &self.dict[..]),
         };
         let mut limit = self.first_limit(frame_info, len, 0);
+        let mut retried = false;
         let allowed = self.max_output.saturating_sub(self.bytes_output);
         loop {
             reserve_block(buf, limit, frame_info, self.content_len, allowed);
@@ -727,7 +749,10 @@ impl<R: io::Read> FrameDecoder<R> {
                 decompress_into_sink_with_dict::<true>(input, sink, dict)
             };
             match result {
-                Err(_) if limit < max_block_size => limit = max_block_size,
+                Err(_) if limit < max_block_size => {
+                    limit = self.retry_limit(len, limit, max_block_size, retried);
+                    retried = true;
+                }
                 // Lengths from the block start, as from `dst`.
                 Err(DecompressError::OutputTooSmall { expected, actual }) => {
                     let before = pos - history;

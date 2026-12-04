@@ -167,11 +167,15 @@ kind of search as the ratio profile.
 ## Frames
 
 - A frame's first independent block under 64 KiB compresses as the block API
-  does. Later, linked and larger blocks share one table, never cleared:
-  positions keep growing, so old entries fail the range test.
+  does. A frame's other first blocks, and independent blocks from 64 KiB,
+  compress from a clean table without stream offsets. Other blocks share the
+  table uncleared: positions keep growing, so old entries fail the range
+  test. A kept encoder clears the table when a new frame first uses it.
 - The decoder zeroes its output only up to each block's decode limit: 8x the
-  compressed block without a declared content size (`FIRST_LIMIT_EXPANSION`),
-  retried with the full limit if a block decodes to more.
+  compressed block without a declared content size (`FIRST_LIMIT_EXPANSION`).
+  A block that decodes to more is sized by a scan of its sequences
+  (`decoded_len`) and decoded again; if that fails, with the full block
+  size, so errors match an unlimited decode.
 - Buffers grow as a frame's data needs them. `read_to_end` trusts a declared
   content size for up to 16x what has decoded (`RESERVE_EXPANSION`).
 - The encoder frees its table last, so glibc does not trim and regrow the

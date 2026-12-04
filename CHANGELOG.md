@@ -6,6 +6,32 @@
 
 - MSRV is 1.88 (was 1.89). Nothing needed 1.89: let chains and `as_chunks`
   are stable since 1.88.
+- `FrameEncoder` compresses a frame's first block, and independent blocks
+  from 64 KiB, from a clean table without stream offsets, as the block API
+  does. The perf gate's multi-block `Fast` and `Standard` frames compress
+  9-21% faster on the i7-8700B and 11-17% on the Apple M5; Arrow-like
+  `Decimal128` columns 13-28%, x-ray with `Standard` 31-39%, 64 KiB blocks
+  of random bytes 14%. Linked and `Ratio` frames are unchanged. Blocks after
+  the first can come out a few bytes different: they now index their first
+  position.
+- A kept `FrameEncoder` writes each frame as a fresh one does. It clears its
+  table only when a frame uses it, and a frame's first independent block
+  under 64 KiB takes the block API's small-input path even when the encoder
+  already has a table.
+- `FrameDecoder` sizes a block that decodes to more than 8 times its
+  compressed length from a scan of its sequences, and decodes it again
+  into exactly that. It used to decode it again into the frame's whole
+  block size, zeroed first: in a frame that declares 4 MiB blocks and no
+  content size, a 512 B block zeroed 4 MiB. arrow-ipc's reader bench on 200
+  columns with 4 MiB blocks reads 90% faster, 256-row batches 24-27%.
+
+### Fixed
+
+- A kept `FrameEncoder` with linked blocks panicked on the next frame after
+  a frame longer than its block size plus 64 KiB.
+- A kept `FrameEncoder` made with `BlockSize::Auto` picks each frame's block
+  size from that frame's first write. It kept the first frame's, so a 1 KB
+  frame after a 300 KB one declared 4 MiB blocks.
 
 ## [0.12.14] - 2026-12-03
 

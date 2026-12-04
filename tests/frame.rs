@@ -978,3 +978,73 @@ fn read_to_end_capacity_follows_its_output() {
         assert_eq!(out.capacity(), 1 << 20);
     }
 }
+
+/// A kept encoder writes each frame as a fresh one does: its table is
+/// cleared before a frame uses it, and a frame's first block finds it clean.
+#[test]
+fn kept_encoder_matches_fresh() {
+    use lz4rip::Profile;
+    use lz4rip::frame::{BlockMode, FrameEncoder, FrameInfo};
+
+    let mut x = 0x9e37_79b9_7f4a_7c15u64;
+    let noise: Vec<u8> = (0..300 * 1024)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x as u8
+        })
+        .collect();
+    let decimals: Vec<u8> = (0..300 * 1024 / 16)
+        .flat_map(|k: i128| (k * 1_000_000).to_le_bytes())
+        .collect();
+    let text = compression66json().repeat(300 * 1024 / compression66json().len() + 1);
+    let frames: Vec<&[u8]> = vec![
+        &decimals[..200 * 1024],
+        &text[..1000],
+        &noise[..300 * 1024],
+        &decimals[..40 * 1024],
+        &text[..300 * 1024],
+        &noise[..70 * 1024],
+        &text[..65 * 1024],
+        &decimals[..3000],
+    ];
+    for profile in [Profile::Fast, Profile::Standard, Profile::Ratio] {
+        for mode in [BlockMode::Independent, BlockMode::Linked] {
+            for size in [BlockSize::Auto, BlockSize::Max64KB, BlockSize::Max256KB] {
+                let info = FrameInfo::new().block_size(size).block_mode(mode);
+                let mut kept = FrameEncoder::with_frame_info(info, Vec::new()).profile(profile);
+                for (i, data) in frames.iter().enumerate() {
+                    kept.write_all(data).unwrap();
+                    kept.try_finish().unwrap();
+                    let got = std::mem::take(kept.get_mut());
+                    let mut fresh =
+                        FrameEncoder::with_frame_info(info, Vec::new()).profile(profile);
+                    fresh.write_all(data).unwrap();
+                    let want = fresh.finish().unwrap();
+                    assert_eq!(got, want, "{profile:?} {mode:?} {size:?} frame {i}");
+                    assert_eq!(lz4rip_frame_decompress(&got).unwrap(), *data);
+                }
+            }
+        }
+    }
+}
+
+/// A kept encoder with linked blocks starts a new frame after one long
+/// enough to slide its window.
+#[test]
+fn kept_linked_encoder_after_long_frame() {
+    use lz4rip::frame::{BlockMode, FrameEncoder, FrameInfo};
+
+    let info = FrameInfo::new()
+        .block_size(BlockSize::Max64KB)
+        .block_mode(BlockMode::Linked);
+    let mut enc = FrameEncoder::with_frame_info(info, Vec::new());
+    let long = compression66json().repeat(300 * 1024 / compression66json().len() + 1);
+    for data in [&long[..300 * 1024], &long[..1000]] {
+        enc.write_all(data).unwrap();
+        enc.try_finish().unwrap();
+        let frame = std::mem::take(enc.get_mut());
+        assert_eq!(lz4rip_frame_decompress(&frame).unwrap(), data);
+    }
+}

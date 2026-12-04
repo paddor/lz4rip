@@ -28,3 +28,5 @@ pub use validate::{BlockValidation, validate_block, validate_block_with_dict};
 // Internal items needed by the lz4rip facade crate for the frame module.
 #[doc(hidden)]
 pub use decompress::{decompress_into_sink_with_dict, read_integer};
+#[doc(hidden)]
+pub use validate::decoded_len;

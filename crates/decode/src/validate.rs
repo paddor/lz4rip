@@ -119,6 +119,20 @@ pub fn validate_block_with_dict(
     validate_block_internal(input, expected_decoded_len, dict.len())
 }
 
+/// The decoded length of a raw LZ4 block, if it parses and decodes to at
+/// most `limit` bytes. Match offsets are not checked: a frame decoder uses
+/// it to size its output before decoding, which checks them.
+#[doc(hidden)]
+pub fn decoded_len(input: &[u8], limit: usize) -> Option<usize> {
+    match validate_block_internal(input, limit, usize::MAX) {
+        Ok(validation) => Some(validation.decoded_len),
+        Err(DecompressError::DecodedSizeMismatch { expected, actual }) if actual < expected => {
+            Some(actual)
+        }
+        Err(_) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,6 +168,18 @@ mod tests {
             validate_block_with_dict(&block, 4, b""),
             Err(DecompressError::OffsetOutOfBounds)
         );
+    }
+
+    #[test]
+    fn decoded_len_counts_within_the_limit() {
+        // "a", then a 4-byte match at offset 1: 5 bytes.
+        let block = [0x10, b'a', 1, 0, 0];
+        assert_eq!(decoded_len(&block, 5), Some(5));
+        assert_eq!(decoded_len(&block, 64), Some(5));
+        assert_eq!(decoded_len(&block, 4), None);
+        // Offsets are not checked: one before the block start still counts.
+        assert_eq!(decoded_len(&[0, 1, 0, 0], 64), Some(4));
+        assert_eq!(decoded_len(&[0x10], 64), None);
     }
 
     #[test]

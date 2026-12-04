@@ -131,6 +131,49 @@ fn small_frame_without_content_size_decodes_in_small_buffers() {
 }
 
 #[test]
+fn compressible_block_without_content_size_decodes_in_small_buffers() {
+    // A validity bitmap: one null in ten rows, about 25:1. Its block decodes
+    // to more than the first limit's guess, so the decoder sizes it exactly
+    // instead of taking the declared 4 MB block size.
+    let data: Vec<u8> = (0..4096u32)
+        .map(|byte| {
+            (0..8).fold(0u8, |bits, bit| {
+                bits | u8::from((byte * 8 + bit) % 10 != 0) << bit
+            })
+        })
+        .collect();
+    for mode in [BlockMode::Independent, BlockMode::Linked] {
+        let frame = encode(
+            FrameInfo::new()
+                .block_size(BlockSize::Max4MB)
+                .block_mode(mode),
+            &data,
+        );
+        assert!(frame.len() * 8 < data.len(), "{mode:?}: {} B", frame.len());
+        let (output, peak) = peak_heap(|| decode(&frame).unwrap());
+        assert_eq!(output, data);
+        assert!(
+            peak < 64 * 1024,
+            "{mode:?} read_to_end: peak heap {peak} bytes"
+        );
+        let (output, peak) = peak_heap(|| {
+            let mut output = Vec::new();
+            let mut decoder = FrameDecoder::new(&frame[..]);
+            let mut chunk = [0u8; 1024];
+            loop {
+                let n = decoder.read(&mut chunk).unwrap();
+                if n == 0 {
+                    break output;
+                }
+                output.extend_from_slice(&chunk[..n]);
+            }
+        });
+        assert_eq!(output, data);
+        assert!(peak < 64 * 1024, "{mode:?} read: peak heap {peak} bytes");
+    }
+}
+
+#[test]
 fn blocks_past_the_declared_size_report_the_decoded_length() {
     let data = text(300_000);
     for mode in [BlockMode::Independent, BlockMode::Linked] {

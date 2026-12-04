@@ -61,21 +61,21 @@ compress throughput
 ratio (input / compressed)
 </text>
 <polyline fill="none" opacity="0.5" stroke="#60A5FA" stroke-width="1" points="304,263 142,158 "/>
-<polyline fill="none" opacity="0.5" stroke="#F87171" stroke-width="1" points="334,327 315,268 297,203 "/>
+<polyline fill="none" opacity="0.5" stroke="#F87171" stroke-width="1" points="335,327 315,268 297,203 "/>
 <circle cx="304" cy="263" r="5" opacity="1" fill="#60A5FA" stroke="none" stroke-width="1"/>
 <circle cx="142" cy="158" r="5" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
 <circle cx="296" cy="264" r="5" opacity="1" fill="#16A34A" stroke="none" stroke-width="1"/>
 <circle cx="281" cy="264" r="5" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
 <circle cx="297" cy="203" r="5" opacity="1" fill="#DC2626" stroke="none" stroke-width="1"/>
 <circle cx="315" cy="268" r="5" opacity="1" fill="#FDB4B4" stroke="none" stroke-width="1"/>
-<circle cx="334" cy="327" r="5" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<circle cx="335" cy="327" r="5" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
 <text x="296" y="249" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#60A5FA">
 lz4
 </text>
 <text x="150" y="158" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#2563EB">
 lz4 HC 2
 </text>
-<text x="342" y="327" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#F87171">
+<text x="343" y="327" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#F87171">
 lz4rip Fast
 </text>
 <text x="323" y="268" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#FDB4B4">
@@ -157,24 +157,24 @@ compress throughput
 ratio (input / compressed)
 </text>
 <polyline fill="none" opacity="0.5" stroke="#60A5FA" stroke-width="1" points="683,284 510,173 "/>
-<polyline fill="none" opacity="0.5" stroke="#F87171" stroke-width="1" points="784,328 736,301 655,216 "/>
+<polyline fill="none" opacity="0.5" stroke="#F87171" stroke-width="1" points="783,328 735,301 655,216 "/>
 <circle cx="683" cy="284" r="5" opacity="1" fill="#60A5FA" stroke="none" stroke-width="1"/>
 <circle cx="510" cy="173" r="5" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
 <circle cx="697" cy="288" r="5" opacity="1" fill="#16A34A" stroke="none" stroke-width="1"/>
 <circle cx="681" cy="288" r="5" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
 <circle cx="655" cy="216" r="5" opacity="1" fill="#DC2626" stroke="none" stroke-width="1"/>
-<circle cx="736" cy="301" r="5" opacity="1" fill="#FDB4B4" stroke="none" stroke-width="1"/>
-<circle cx="784" cy="328" r="5" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<circle cx="735" cy="301" r="5" opacity="1" fill="#FDB4B4" stroke="none" stroke-width="1"/>
+<circle cx="783" cy="328" r="5" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
 <text x="658" y="284" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#60A5FA">
 lz4
 </text>
 <text x="518" y="173" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#2563EB">
 lz4 HC 2
 </text>
-<text x="715" y="328" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#F87171">
+<text x="714" y="328" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#F87171">
 lz4rip Fast
 </text>
-<text x="644" y="301" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#FDB4B4">
+<text x="643" y="301" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#FDB4B4">
 lz4rip Standard
 </text>
 <text x="663" y="216" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#DC2626">
