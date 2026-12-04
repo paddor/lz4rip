@@ -28,9 +28,9 @@ seconds / GB
 <text x="209" y="258" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3" font-weight="bold">
 lz4 v1.10.0 (C, dict, <tspan fill="#F85149">unsafe</tspan>)
 </text>
-<rect x="301" y="134" width="101" height="106" opacity="1" fill="#F87171" stroke="none"/>
-<rect x="301" y="107" width="101" height="27" opacity="1" fill="#C45050" stroke="none"/>
-<rect x="301" y="89" width="101" height="18" opacity="1" fill="#F87171" stroke="none"/>
+<rect x="301" y="133" width="101" height="107" opacity="1" fill="#F87171" stroke="none"/>
+<rect x="301" y="107" width="101" height="26" opacity="1" fill="#C45050" stroke="none"/>
+<rect x="301" y="88" width="101" height="19" opacity="1" fill="#F87171" stroke="none"/>
 <text x="351" y="258" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3" font-weight="bold">
 lz4rip Fast (dict)
 </text>

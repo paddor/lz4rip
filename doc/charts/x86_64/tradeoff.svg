@@ -59,12 +59,12 @@ compress throughput
 ratio (input / compressed)
 </text>
 <polyline fill="none" opacity="0.5" stroke="#60A5FA" stroke-width="1" points="317,263 145,158 "/>
-<polyline fill="none" opacity="0.5" stroke="#F87171" stroke-width="1" points="340,327 313,268 242,203 "/>
+<polyline fill="none" opacity="0.5" stroke="#F87171" stroke-width="1" points="340,327 313,268 239,203 "/>
 <circle cx="317" cy="263" r="5" opacity="1" fill="#60A5FA" stroke="none" stroke-width="1"/>
 <circle cx="145" cy="158" r="5" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
 <circle cx="318" cy="264" r="5" opacity="1" fill="#16A34A" stroke="none" stroke-width="1"/>
 <circle cx="277" cy="264" r="5" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<circle cx="242" cy="203" r="5" opacity="1" fill="#DC2626" stroke="none" stroke-width="1"/>
+<circle cx="239" cy="203" r="5" opacity="1" fill="#DC2626" stroke="none" stroke-width="1"/>
 <circle cx="313" cy="268" r="5" opacity="1" fill="#FDB4B4" stroke="none" stroke-width="1"/>
 <circle cx="340" cy="327" r="5" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
 <text x="325" y="263" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#60A5FA">
@@ -73,13 +73,13 @@ lz4
 <text x="153" y="158" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#2563EB">
 lz4 HC 2
 </text>
-<text x="271" y="327" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#F87171">
+<text x="270" y="327" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#F87171">
 lz4rip Fast
 </text>
 <text x="271" y="282" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#FDB4B4">
 lz4rip Standard
 </text>
-<text x="250" y="203" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#DC2626">
+<text x="247" y="203" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#DC2626">
 lz4rip Ratio
 </text>
 <text x="295" y="250" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#16A34A">
@@ -156,14 +156,14 @@ compress throughput
 ratio (input / compressed)
 </text>
 <polyline fill="none" opacity="0.5" stroke="#60A5FA" stroke-width="1" points="693,284 541,173 "/>
-<polyline fill="none" opacity="0.5" stroke="#F87171" stroke-width="1" points="779,328 733,301 631,216 "/>
+<polyline fill="none" opacity="0.5" stroke="#F87171" stroke-width="1" points="780,328 733,301 630,216 "/>
 <circle cx="693" cy="284" r="5" opacity="1" fill="#60A5FA" stroke="none" stroke-width="1"/>
 <circle cx="541" cy="173" r="5" opacity="1" fill="#2563EB" stroke="none" stroke-width="1"/>
 <circle cx="708" cy="288" r="5" opacity="1" fill="#16A34A" stroke="none" stroke-width="1"/>
 <circle cx="685" cy="288" r="5" opacity="1" fill="#4ADE80" stroke="none" stroke-width="1"/>
-<circle cx="631" cy="216" r="5" opacity="1" fill="#DC2626" stroke="none" stroke-width="1"/>
+<circle cx="630" cy="216" r="5" opacity="1" fill="#DC2626" stroke="none" stroke-width="1"/>
 <circle cx="733" cy="301" r="5" opacity="1" fill="#FDB4B4" stroke="none" stroke-width="1"/>
-<circle cx="779" cy="328" r="5" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
+<circle cx="780" cy="328" r="5" opacity="1" fill="#F87171" stroke="none" stroke-width="1"/>
 <text x="684" y="270" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#60A5FA">
 lz4
 </text>
@@ -176,7 +176,7 @@ lz4rip Fast
 <text x="641" y="301" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#FDB4B4">
 lz4rip Standard
 </text>
-<text x="639" y="216" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#DC2626">
+<text x="638" y="216" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#DC2626">
 lz4rip Ratio
 </text>
 <text x="716" y="288" dy="0.5ex" text-anchor="start" font-family="sans-serif" font-size="8.064516129032258" opacity="1" fill="#16A34A">
