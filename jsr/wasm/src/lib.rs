@@ -2,10 +2,26 @@ use std::io::{Read, Write};
 
 use wasm_bindgen::prelude::*;
 
-/// Browser links are slower than WASM compresses: below about 10 MB/s,
-/// `Ratio`'s smaller output finishes compress, transfer and decompress
-/// sooner than `Standard`'s or `Fast`'s.
-const PROFILE: lz4rip::Profile = lz4rip::Profile::Ratio;
+/// lz4rip's compression profiles. `undefined` means `"standard"`.
+#[wasm_bindgen]
+#[derive(Clone, Copy)]
+pub enum Profile {
+    Fast = "fast",
+    Standard = "standard",
+    Ratio = "ratio",
+}
+
+/// `Standard` is the default: about C lz4's output size, faster than `Ratio`.
+fn profile(profile: Option<Profile>) -> Result<lz4rip::Profile, JsError> {
+    match profile {
+        None | Some(Profile::Standard) => Ok(lz4rip::Profile::Standard),
+        Some(Profile::Ratio) => Ok(lz4rip::Profile::Ratio),
+        Some(Profile::Fast) => Ok(lz4rip::Profile::Fast),
+        Some(_) => Err(JsError::new(
+            r#"profile must be "fast", "standard" or "ratio""#,
+        )),
+    }
+}
 
 const FLAG_HAS_DICTIONARY: u32 = 1 << 0;
 const FLAG_LINKED_BLOCKS: u32 = 1 << 1;
@@ -19,8 +35,8 @@ pub fn compress_bound(input_len: usize) -> usize {
 }
 
 #[wasm_bindgen]
-pub fn compress(input: &[u8]) -> Vec<u8> {
-    PROFILE.compress(input)
+pub fn compress(input: &[u8], profile: Option<Profile>) -> Result<Vec<u8>, JsError> {
+    Ok(self::profile(profile)?.compress(input))
 }
 
 #[wasm_bindgen]
@@ -36,7 +52,9 @@ pub fn compress_frame(
     dictionary: &[u8],
     dict_id: u32,
     flags: u32,
+    profile: Option<Profile>,
 ) -> Result<Vec<u8>, JsError> {
+    let profile = self::profile(profile)?;
     let mut frame_info = lz4rip::frame::FrameInfo::new()
         .block_checksums(flags & FLAG_BLOCK_CHECKSUMS != 0)
         .content_checksum(flags & FLAG_CONTENT_CHECKSUM != 0);
@@ -58,7 +76,7 @@ pub fn compress_frame(
     } else {
         lz4rip::frame::FrameEncoder::with_frame_info(frame_info, Vec::new())
     };
-    let mut encoder = encoder.profile(PROFILE);
+    let mut encoder = encoder.profile(profile);
     encoder
         .write_all(input)
         .map_err(|e| JsError::new(&format!("{e}")))?;
@@ -101,28 +119,24 @@ pub struct Compressor {
     inner: CompressorInner,
 }
 
-impl Default for Compressor {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[wasm_bindgen]
 impl Compressor {
     #[wasm_bindgen(constructor)]
-    pub fn new() -> Compressor {
-        Compressor {
-            inner: CompressorInner::Plain(lz4rip::block::Compressor::with_profile(PROFILE)),
-        }
+    pub fn new(profile: Option<Profile>) -> Result<Compressor, JsError> {
+        let profile = self::profile(profile)?;
+        Ok(Compressor {
+            inner: CompressorInner::Plain(lz4rip::block::Compressor::with_profile(profile)),
+        })
     }
 
     #[wasm_bindgen(js_name = "withDict")]
-    pub fn with_dict(dict: &[u8]) -> Compressor {
-        Compressor {
+    pub fn with_dict(dict: &[u8], profile: Option<Profile>) -> Result<Compressor, JsError> {
+        let profile = self::profile(profile)?;
+        Ok(Compressor {
             inner: CompressorInner::Dict(lz4rip::block::DictCompressor::with_profile(
-                dict, PROFILE,
+                dict, profile,
             )),
-        }
+        })
     }
 
     pub fn compress(&mut self, input: &[u8]) -> Vec<u8> {

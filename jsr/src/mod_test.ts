@@ -14,6 +14,7 @@ import {
   Dictionary,
   DictTrainer,
   init,
+  type Profile,
 } from "./mod.ts";
 
 function concatArrays(...parts: Uint8Array[]): Uint8Array {
@@ -60,6 +61,47 @@ Deno.test("incompressible data", () => {
   const compressed = compress(random);
   const decompressed = decompress(compressed, random.length);
   assertEquals(decompressed, random);
+});
+
+Deno.test("profiles round-trip; the default is standard", () => {
+  const lines = [];
+  for (let i = 0; i < 2000; i++) {
+    const level = i % 3 ? "INFO" : "WARN";
+    lines.push(
+      `{"id":${(i * 7919) % 10007},"level":"${level}","ms":${i % 97}}`,
+    );
+  }
+  const data = new TextEncoder().encode(lines.join("\n"));
+  const dict = data.subarray(0, 2048);
+  const sizes: Record<string, number> = {};
+  for (const profile of ["fast", "standard", "ratio"] as Profile[]) {
+    const block = compress(data, profile);
+    assertEquals(decompress(block, data.length), data);
+    sizes[profile] = block.length;
+    const compressor = new Compressor(profile);
+    assertEquals(compressor.compress(data), block);
+    compressor.free();
+    const dictCompressor = Compressor.withDict(dict, profile);
+    const decompressor = Decompressor.withDict(dict);
+    const small = data.subarray(4096, 4096 + 300);
+    assertEquals(
+      decompressor.decompress(dictCompressor.compress(small), small.length),
+      small,
+    );
+    dictCompressor.free();
+    decompressor.free();
+    assertEquals(decompressFrame(compressFrame(data, { profile })), data);
+  }
+  assertEquals(compress(data), compress(data, "standard"));
+  assertEquals(
+    compressFrame(data),
+    compressFrame(data, { profile: "standard" }),
+  );
+  assert(sizes.ratio < sizes.standard && sizes.standard < sizes.fast);
+  // @ts-expect-error: not a profile
+  assertThrows(() => compress(data, "slow"), Error, "profile must be");
+  // @ts-expect-error: not a profile
+  assertThrows(() => new Compressor("slow"), Error, "profile must be");
 });
 
 // --- Frame format ---

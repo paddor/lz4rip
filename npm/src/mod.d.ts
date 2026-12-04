@@ -1,3 +1,9 @@
+/**
+ * Compression profile: `"standard"` (default) writes about C lz4's size,
+ * `"ratio"` the smallest output, `"fast"` the fastest.
+ */
+export type Profile = "fast" | "standard" | "ratio";
+
 export interface DictionaryOptions {
   /** 32-bit dictionary identifier stored in LZ4 frame headers. */
   id: number;
@@ -14,6 +20,8 @@ export interface FrameOptions {
   contentChecksum?: boolean;
   /** Store the total uncompressed content size in the frame header. */
   contentSize?: boolean;
+  /** Compression profile (default `"standard"`). */
+  profile?: Profile;
 }
 
 export interface FrameDecompressOptions {
@@ -24,8 +32,8 @@ export interface FrameDecompressOptions {
 }
 
 export class Compressor {
-  constructor();
-  static withDict(dict: Uint8Array): Compressor;
+  constructor(profile?: Profile);
+  static withDict(dict: Uint8Array, profile?: Profile): Compressor;
   compress(input: Uint8Array): Uint8Array;
   free(): void;
   [Symbol.dispose](): void;
@@ -58,7 +66,7 @@ export class Dictionary {
 
 export function init(): Promise<void>;
 export function initSyncFromBytes(bytes: BufferSource): void;
-export function compress(input: Uint8Array): Uint8Array;
+export function compress(input: Uint8Array, profile?: Profile): Uint8Array;
 export function decompress(
   input: Uint8Array,
   uncompressedSize: number,
