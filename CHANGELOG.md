@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.16] - 2026-12-04
+
 ### Added
 
 - The WASM package (JSR, npm) takes a compression profile: `compress(data,
