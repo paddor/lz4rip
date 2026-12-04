@@ -58,6 +58,19 @@ const roundTrip = decompressor.decompress(compressor.compress(data), data.length
 
 `initSyncFromBytes(bytes)` initializes from preloaded WASM bytes.
 
+## Vite
+
+`init()` loads `pkg/lz4rip_wasm_bg.wasm` with `new URL(..., import.meta.url)`.
+Vite builds emit it as an asset. The dev server pre-bundles dependencies away
+from it, so exclude the package:
+
+```js
+// vite.config.js
+export default {
+  optimizeDeps: { exclude: ["@paddor/lz4rip"] },
+};
+```
+
 ## Source
 
 Rust source and native benchmarks:

@@ -17,6 +17,13 @@
   stay within 1% in size, at 0.9-1.2x the speed. Pass `"ratio"` for the
   old output.
 
+### Fixed
+
+- The npm package reads its WASM in Node through `process.getBuiltinModule`,
+  so Vite builds no longer warn that `node:fs/promises` was externalized for
+  the browser. The README shows the `optimizeDeps.exclude` setting that
+  Vite's dev server needs.
+
 ## [0.12.15] - 2026-12-04
 
 ### Changed
