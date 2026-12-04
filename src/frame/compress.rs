@@ -408,6 +408,7 @@ impl<W: io::Write> FrameEncoder<W> {
             self.src.clear();
             self.src_start = 0;
             self.src_end = 0;
+            self.ext_dict_offset = 0;
             self.ext_dict_len = 0;
             self.content_hasher = XxHash32::with_seed(0);
             if let Some(table) = &mut self.compression_table {

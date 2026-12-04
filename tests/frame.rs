@@ -978,3 +978,22 @@ fn read_to_end_capacity_follows_its_output() {
         assert_eq!(out.capacity(), 1 << 20);
     }
 }
+
+/// A kept encoder with linked blocks starts a new frame after one long
+/// enough to slide its window.
+#[test]
+fn kept_linked_encoder_after_long_frame() {
+    use lz4rip::frame::{BlockMode, FrameEncoder, FrameInfo};
+
+    let info = FrameInfo::new()
+        .block_size(BlockSize::Max64KB)
+        .block_mode(BlockMode::Linked);
+    let mut enc = FrameEncoder::with_frame_info(info, Vec::new());
+    let long = compression66json().repeat(300 * 1024 / compression66json().len() + 1);
+    for data in [&long[..300 * 1024], &long[..1000]] {
+        enc.write_all(data).unwrap();
+        enc.try_finish().unwrap();
+        let frame = std::mem::take(enc.get_mut());
+        assert_eq!(lz4rip_frame_decompress(&frame).unwrap(), data);
+    }
+}

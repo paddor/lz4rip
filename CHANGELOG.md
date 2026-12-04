@@ -7,6 +7,11 @@
 - MSRV is 1.88 (was 1.89). Nothing needed 1.89: let chains and `as_chunks`
   are stable since 1.88.
 
+### Fixed
+
+- A kept `FrameEncoder` with linked blocks panicked on the next frame after
+  a frame longer than its block size plus 64 KiB.
+
 ## [0.12.14] - 2026-12-03
 
 ### Changed
