@@ -91,10 +91,14 @@ function maxDecompressedSize(options) {
 let initialized = false;
 let initialization;
 
+const NODE_FS = "node:fs/promises";
+
 async function loadWasmBytes(url) {
   if (url.protocol === "file:" && globalThis.process?.versions?.node) {
-    const { readFile } = await import("node:fs/promises");
-    return readFile(url);
+    // getBuiltinModule keeps bundlers from seeing a Node import.
+    const fs = globalThis.process.getBuiltinModule?.("node:fs/promises") ??
+      await import(/* webpackIgnore: true */ /* @vite-ignore */ NODE_FS);
+    return fs.readFile(url);
   }
 
   const response = await fetch(url);
