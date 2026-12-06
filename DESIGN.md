@@ -36,6 +36,12 @@ Tables are zeroed by writing, not by `calloc`: a fresh `calloc` page faults
 once on the read and again on the write. One-shot calls below 64 KiB keep
 their table on the stack. Heap tables start on a cache line.
 
+A one-shot call zeroes its table, which for small inputs took longer than
+the search. Without a dict, the fast and standard profiles give inputs up
+to 128 B a 256-entry table (512 B) and inputs up to 512 B a 1024-entry one
+(2 KB): 3.5x as fast at 64 B, 1.15-1.4x at 512 B. Output grows by 0.04%
+(64 B) to 0.2% (512 B), up to 0.55% on one data set.
+
 ## 5-byte hash
 
 C lz4 hashes 4 bytes with a 32-bit constant. lz4rip hashes 5 bytes of an

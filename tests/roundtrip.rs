@@ -340,6 +340,51 @@ fn tiny_table_roundtrip() {
     assert_eq!(decomp.decompress(&out2[..n], big.len()).unwrap(), big);
 }
 
+/// One-shot calls give small inputs a smaller table (256 entries up to
+/// 128 B, 1024 up to 512 B). Every size across both limits round-trips, the
+/// one-shot forms agree, and the small tables still find the matches.
+#[test]
+fn one_shot_small_tables_roundtrip() {
+    use lz4rip::block::{
+        Profile, compress, compress_append, compress_into, decompress, get_maximum_output_size,
+    };
+
+    let text: Vec<u8> = (0..40)
+        .flat_map(|i| {
+            format!(
+                r#"{{"ts":1700000000,"level":"INFO","service":"ingest","event":{i},"message":"structured payload"}}"#
+            )
+            .into_bytes()
+        })
+        .collect();
+    let noise: Vec<u8> = (0..4096u32)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    for data in [&text, &noise] {
+        for len in 0..=600 {
+            for start in [0, 37, 1021] {
+                let input = &data[start..start + len];
+                let block = compress(input);
+                assert_eq!(decompress(&block, len).unwrap(), input, "len {len}");
+
+                let mut out = vec![0u8; get_maximum_output_size(len)];
+                let n = compress_into(input, &mut out).unwrap();
+                assert_eq!(out[..n], block[..], "compress_into, len {len}");
+
+                let mut appended = Vec::new();
+                compress_append(input, &mut appended);
+                assert_eq!(appended, block, "compress_append, len {len}");
+
+                let standard = Profile::Standard.compress(input);
+                assert_eq!(decompress(&standard, len).unwrap(), input, "len {len}");
+            }
+        }
+    }
+    // Repeating JSON lines of about 100 B: both tables find the repeats.
+    assert!(compress(&text[..128]).len() <= 100);
+    assert!(compress(&text[..512]).len() <= 120);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         failure_persistence: Some(Box::new(FileFailurePersistence::WithSource("regressions"))),
