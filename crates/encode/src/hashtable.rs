@@ -254,8 +254,12 @@ impl<const N: usize, const H4: bool> HashTable for InlineTableU32U16<N, H4> {
 /// `N` must be a power of two (checked at compile time in [`new`](Self::new)).
 /// Stored positions must fit in `u16`, so this is used only when dict + input
 /// stays below 64 KB. `H4` hashes 4 bytes instead of 5.
+///
+/// With `alloc`, `Heap` aligns the entries and the struct needs only a
+/// pointer's alignment, so a host can keep a compressor in 16-byte-aligned
+/// memory, as pyo3 does in a Python object.
 #[derive(Debug)]
-#[repr(align(64))]
+#[cfg_attr(not(feature = "alloc"), repr(align(64)))]
 pub(crate) struct HashTableU32U16<const N: usize = DEFAULT_DICT_ENTRIES, const H4: bool = false> {
     #[cfg(feature = "alloc")]
     dict: Heap<u16, N>,
