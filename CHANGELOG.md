@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.17] - 2026-12-06
+
 ### Changed
 
 - One-shot compression of small inputs without a dictionary (`compress`,
@@ -14,6 +16,8 @@
   dictionaries, the reusable compressors and the ratio profile are
   unchanged. A frame's first independent block of up to 512 B compresses
   the same way.
+- The WASM package (JSR, npm) 0.2.34 builds on this release, so its one-shot
+  `compress` gets the same speedup.
 
 ## [0.12.16] - 2026-12-04
 
