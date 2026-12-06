@@ -36,11 +36,11 @@ Tables are zeroed by writing, not by `calloc`: a fresh `calloc` page faults
 once on the read and again on the write. One-shot calls below 64 KiB keep
 their table on the stack. Heap tables start on a cache line.
 
-A one-shot call zeroes its table, which for small inputs took longer than
-the search. Without a dict, the fast and standard profiles give inputs up
-to 128 B a 256-entry table (512 B) and inputs up to 512 B a 1024-entry one
-(2 KB): 3.5x as fast at 64 B, 1.15-1.4x at 512 B. Output grows by 0.04%
-(64 B) to 0.2% (512 B), up to 0.55% on one data set.
+A one-shot call zeroes a fresh table, and on small inputs that costs more
+than the search. Without a dict, `Fast` and `Standard` size it to the input:
+256 entries up to 128 B (`ONE_SHOT_TINY`), 1024 up to 512 B
+(`ONE_SHOT_SMALL`). That is two entries per input byte, the cap zstd puts on
+its hash table for small inputs.
 
 ## 5-byte hash
 
@@ -130,6 +130,9 @@ types are `Fast` only.
 | up to 256 B | 4K x `u16` (8 KB) | 5 bytes | 5 |
 | below 64 KiB | 4K x `u16` (8 KB) | 5 bytes | 6 |
 | from 64 KiB, frame blocks | 4K x `u32` (16 KB) | 5 bytes | 4 |
+
+One-shot calls without a dict use smaller tables up to 512 B (see
+[Hash tables](#hash-tables)).
 
 Below 64 KiB it skips as C lz4 does, except that inputs up to 256 B skip
 faster: there the slower skip cost more time than it saved bytes. lz4_flex
