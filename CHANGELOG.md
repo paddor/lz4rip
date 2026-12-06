@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Changed
+
+- One-shot compression of small inputs without a dictionary (`compress`,
+  `compress_into`, `compress_append`, and `Profile::Fast` and `Standard`)
+  uses a smaller hash table: 512 B up to 128 B of input, 2 KB up to 512 B.
+  Zeroing the 8 KB table took most of such a call. On the Apple M5 Pro,
+  `compress_into` runs 3.5x as fast on 64 B inputs, 2.6-2.9x on 128 B,
+  1.4-1.8x on 256 B and 1.15-1.4x on 512 B. Output grows by 0.04% at 64 B
+  and 0.2% at 512 B over nine data sets, 0.55% on the worst. Larger inputs,
+  dictionaries, the reusable compressors and the ratio profile are
+  unchanged. A frame's first independent block of up to 512 B compresses
+  the same way.
+
 ## [0.12.16] - 2026-12-04
 
 ### Added

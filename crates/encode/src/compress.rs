@@ -230,6 +230,27 @@ pub(crate) fn compress_ratio_dict_tables<S: Out>(
     }
 }
 
+/// One-shot calls without a dict compress inputs up to this size with a
+/// table of [`ONE_SHOT_TINY_ENTRIES`] entries. A one-shot call zeroes its
+/// table, and zeroing the 8 KB default took most of the call: one-shot
+/// 64 B inputs ran at half the speed of C lz4 with a kept state. On the
+/// Apple M5 Pro the small table makes 64 B inputs 3.5x and 128 B inputs
+/// 2.6-2.9x as fast. At 128 B, output grew 0.13% over nine data sets (0.4%
+/// on the worst), as a full table drops more matches: a single input lost
+/// up to 41 B. With 512 entries: 2.4-2.6x, 0.06%.
+const ONE_SHOT_TINY: usize = 128;
+/// Table entries up to [`ONE_SHOT_TINY`] (512 B of `u16`), at least two per
+/// input position.
+const ONE_SHOT_TINY_ENTRIES: usize = 256;
+/// As [`ONE_SHOT_TINY`], with [`ONE_SHOT_SMALL_ENTRIES`] entries: 256 B
+/// inputs compress 1.4-1.8x and 512 B inputs 1.15-1.4x as fast. At 512 B,
+/// output grew 0.2% (0.55% on the worst data set; a single input lost up
+/// to 157 B). With 2048 entries: 1.07-1.2x at 512 B, 0.06%. At 1 KiB a 4 KB
+/// table gained under 10% and lost up to 0.25%.
+const ONE_SHOT_SMALL: usize = 512;
+/// Table entries up to [`ONE_SHOT_SMALL`] (2 KB of `u16`).
+const ONE_SHOT_SMALL_ENTRIES: usize = 1024;
+
 /// Dict inputs up to this size reuse the main table across calls (epoch
 /// reuse) instead of clearing it. Above it, reuse gained nothing on a stream
 /// of different messages and made repeated 8 KB text 20-30% slower.
@@ -1402,7 +1423,8 @@ pub(crate) fn compress_with_dict_out<const USE_DICT: bool, S: Out>(
 
 /// One-shot compression for the default and standard profiles. Below 64 KiB
 /// of dict + input: a 4K-entry `u16` table on the stack, skip shift
-/// `SMALL_SKIP`. From 64 KiB: a `LARGE`-entry `u32` table, skip shift
+/// `SMALL_SKIP`; without a dict, inputs up to [`ONE_SHOT_SMALL`] take a
+/// smaller table. From 64 KiB: a `LARGE`-entry `u32` table, skip shift
 /// `LARGE_SKIP`.
 pub(crate) fn compress_with_dict_out_as<
     const USE_DICT: bool,
@@ -1420,9 +1442,27 @@ pub(crate) fn compress_with_dict_out_as<
             input, output, b"",
         );
     }
-    // NOTE: a one-shot call makes its table per call (8-16 KB here, up to
+    // NOTE: a one-shot call makes its table per call (0.5-16 KB here, up to
     // 64 KB with the ratio profile). Kept: the reusable compressors
     // (`CompressorRef`, `Compressor`, `DictCompressor`) are for loops.
+    // Small inputs fill little of a table, so a smaller one finds nearly the
+    // same matches and takes far less time to zero.
+    if !USE_DICT && input.len() <= ONE_SHOT_TINY {
+        let mut table = InlineTableU32U16::<ONE_SHOT_TINY_ENTRIES>::new();
+        return output.drive(|output| {
+            compress_core::<_, false, false, false, true, SMALL_SKIP, false, _>(
+                input, 0, output, &mut table, b"", 0,
+            )
+        });
+    }
+    if !USE_DICT && input.len() <= ONE_SHOT_SMALL {
+        let mut table = InlineTableU32U16::<ONE_SHOT_SMALL_ENTRIES>::new();
+        return output.drive(|output| {
+            compress_core::<_, false, false, false, true, SMALL_SKIP, false, _>(
+                input, 0, output, &mut table, b"", 0,
+            )
+        });
+    }
     if dict_data.len() + input.len() < u16::MAX as usize {
         let mut dict = InlineTableU32U16::<DEFAULT_DICT_ENTRIES>::new();
         init_dict(&mut dict, &mut dict_data);
