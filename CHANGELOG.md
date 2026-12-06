@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `DictCompressor` and `DictCompressorRef` need only pointer alignment
+  instead of 64 bytes, and shrink from 256 B and 192 B to 48 B and 40 B on
+  64-bit targets. pyo3 keeps a `#[pyclass]` struct inside a Python object,
+  which is only 16-byte aligned, so a Python binding that held a
+  `DictCompressor` directly read it misaligned, and debug builds aborted.
+  Builds without `alloc` keep the tables inline and 64-byte aligned.
+
 ## [0.12.17] - 2026-12-06
 
 ### Changed
