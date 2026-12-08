@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.18] - 2026-12-08
+
 ### Fixed
 
 - `DictCompressor` and `DictCompressorRef` need only pointer alignment
