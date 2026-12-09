@@ -41,10 +41,11 @@ const LARGE_OUTPUT: usize = 128 * 1024;
 const SHORT_LITERAL_MAX: usize = RUN_MASK - 1;
 /// Longest match a token encodes without an extension byte.
 pub(crate) const SHORT_MATCH_MAX: usize = MINMATCH + ML_MASK - 1;
-/// AArch64 reads the next token alongside the match offset.
-const TOKEN_LOOKAHEAD: bool = cfg!(target_arch = "aarch64");
+/// AArch64 and x86-64 read the next token alongside the match offset.
+const TOKEN_LOOKAHEAD: bool = cfg!(any(target_arch = "aarch64", target_arch = "x86_64"));
 /// Fast-loop input window: a token, the longest short literal, the offset
-/// and one match length extension byte, plus the lookahead byte on AArch64.
+/// and one match length extension byte, plus the lookahead byte where
+/// `TOKEN_LOOKAHEAD` is on.
 const FAST_IN: usize =
     TOKEN_LEN + SHORT_LITERAL_MAX + OFFSET_LEN + EXT_LEN + TOKEN_LOOKAHEAD as usize;
 
