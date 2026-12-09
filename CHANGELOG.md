@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.19] - 2026-12-09
+
 ### Changed
 
 - After a match, the encoder tests whether another match starts right away.
@@ -10,6 +12,8 @@
   cases run 2.5-5% faster at the median. Data with many short matches gains
   most: on an Emerald Rapids CPU, Arrow Decimal128 and Utf8 columns took 4%
   and 17% fewer cycles to compress (#131).
+- The WASM package (JSR, npm) 0.2.35 builds on this release, so its
+  compression skips the repeated test too.
 
 ## [0.12.18] - 2026-12-08
 
