@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.20] - 2026-12-09
+
 ### Changed
 
 - The block decoder reads the next token together with the match offset,
