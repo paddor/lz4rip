@@ -69,17 +69,15 @@ next position while they check the current one, as C lz4 does.
 
 The decoder has two loops, like C lz4's `LZ4_FAST_DEC_LOOP`. The fast loop
 handles lengths with at most one extension byte, offsets from 8 and blocks
-that end in literals, while both buffers have headroom. The general path
-decodes any other token with checked reads.
+that end in literals, while both buffers have headroom. On AArch64 and
+x86-64 it reads the next token together with the match offset, so the next
+iteration does not wait for a load. The general path decodes any other token
+with checked reads.
 
 ## AArch64
 
-- **Decoder:** the fast loop reads the next token together with the match
-  offset, so the next iteration does not wait for a load. x86 does not use
-  this.
-- **Encoder:** ratio paths with a stream offset test the input and the dict
-  candidate at once, with clamped reads, so both loads issue before the
-  branch.
+The encoder ratio paths with a stream offset test the input and the dict
+candidate at once, with clamped reads, so both loads issue before the branch.
 
 ## No unsafe
 

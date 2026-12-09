@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The block decoder reads the next token together with the match offset,
+  and now does so on x86-64 too, not only on AArch64. This shortens the
+  chain from one token to the next, which limits decoding of data with many
+  short matches. Output is unchanged. On the i7-8700B the perf gate decoder
+  cases run 7% faster at the median, and text from 1 KiB up 6-15%. The PR
+  measured 6% on the Apple M5 and 8-14% on Emerald Rapids and Cascade Lake,
+  and Arrow parquet's `words` input decoded 9-23% faster. On those x86
+  machines, 256 B blocks got 2-3% slower and 64 B dictionary blocks up to
+  7.5% (#134).
+
 ## [0.12.19] - 2026-12-09
 
 ### Changed
