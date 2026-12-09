@@ -813,11 +813,15 @@ pub(crate) fn compress_core<
         }
     };
 
+    // Positions the rematch test after a match already probed: the search
+    // counts them as misses, so its steps are those of probing them there.
+    let mut probed = 0;
+
     loop {
         let mut candidate;
         let mut candidate_source;
         let mut offset;
-        let mut non_match_count = 1 << SKIP;
+        let mut non_match_count = (1 << SKIP) + probed;
 
         loop {
             let step = non_match_count >> SKIP;
@@ -1019,6 +1023,7 @@ pub(crate) fn compress_core<
             }
             literal_start = cur;
 
+            probed = 0;
             if !USE_DICT && cur <= end_pos_check {
                 let bytes = rd64(input, cur);
                 let hash = T::hash(bytes);
@@ -1035,8 +1040,13 @@ pub(crate) fn compress_core<
                     offset = (cur - rc) as u16;
                     continue;
                 }
-                forward_bytes = bytes;
-                forward_hash = hash;
+                // A miss: index `cur` as the search would and start it one
+                // byte on, instead of repeating this probe there.
+                table.put_at(hash, cur + input_stream_offset);
+                cur += 1;
+                probed = 1;
+                forward_bytes = rd64(input, cur);
+                forward_hash = T::hash(forward_bytes);
             } else if cur <= end_pos_check {
                 forward_bytes = rd64(input, cur);
                 forward_hash = T::hash(forward_bytes);
