@@ -41,10 +41,11 @@ const LARGE_OUTPUT: usize = 128 * 1024;
 const SHORT_LITERAL_MAX: usize = RUN_MASK - 1;
 /// Longest match a token encodes without an extension byte.
 pub(crate) const SHORT_MATCH_MAX: usize = MINMATCH + ML_MASK - 1;
-/// AArch64 reads the next token alongside the match offset.
-const TOKEN_LOOKAHEAD: bool = cfg!(target_arch = "aarch64");
+/// AArch64 and x86-64 read the next token alongside the match offset.
+const TOKEN_LOOKAHEAD: bool = cfg!(any(target_arch = "aarch64", target_arch = "x86_64"));
 /// Fast-loop input window: a token, the longest short literal, the offset
-/// and one match length extension byte, plus the lookahead byte on AArch64.
+/// and one match length extension byte, plus the lookahead byte where
+/// `TOKEN_LOOKAHEAD` is on.
 const FAST_IN: usize =
     TOKEN_LEN + SHORT_LITERAL_MAX + OFFSET_LEN + EXT_LEN + TOKEN_LOOKAHEAD as usize;
 
@@ -390,10 +391,15 @@ fn decompress_body<const USE_DICT: bool>(
                 if op + literal_length + SHORT_MATCH_MAX > out.len() {
                     break;
                 }
-                let offset = u16::from_le_bytes(*crate::primitives::chunk(
-                    window,
-                    TOKEN_LEN + literal_length,
-                )) as usize;
+                // The offset, and the byte after it: the next token if the
+                // match is short. Read together, both loads take one base
+                // address and the token's offset folds into its load. Read
+                // where it is used, the token address takes an add of its
+                // own, one more step from one token to the next.
+                let header: &[u8; OFFSET_LEN + 1] =
+                    crate::primitives::chunk(window, TOKEN_LEN + literal_length);
+                let offset = u16::from_le_bytes([header[0], header[1]]) as usize;
+                let after_short_match = header[OFFSET_LEN];
                 let dst = op + literal_length;
                 let match_nib = (token & ML_MASK as u8) as usize;
                 if match_nib != ML_MASK {
@@ -424,7 +430,7 @@ fn decompress_body<const USE_DICT: bool>(
                         *pos = end;
                         input_pos = ip + TOKEN_LEN + OFFSET_LEN + literal_length;
                         if TOKEN_LOOKAHEAD {
-                            next_token = window[TOKEN_LEN + OFFSET_LEN + literal_length];
+                            next_token = after_short_match;
                         }
                         continue;
                     }
@@ -443,7 +449,7 @@ fn decompress_body<const USE_DICT: bool>(
                             *pos = dst + match_length;
                             input_pos = ip + TOKEN_LEN + OFFSET_LEN + literal_length;
                             if TOKEN_LOOKAHEAD {
-                                next_token = window[TOKEN_LEN + OFFSET_LEN + literal_length];
+                                next_token = after_short_match;
                             }
                             continue;
                         }
@@ -464,7 +470,7 @@ fn decompress_body<const USE_DICT: bool>(
                         *pos = end;
                         input_pos = ip + TOKEN_LEN + OFFSET_LEN + literal_length;
                         if TOKEN_LOOKAHEAD {
-                            next_token = window[TOKEN_LEN + OFFSET_LEN + literal_length];
+                            next_token = after_short_match;
                         }
                         continue;
                     }
