@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- After a match, the encoder tests whether another match starts right away.
+  When none does, the search no longer repeats that test at the same
+  position. Output is unchanged. On the i7-8700B the perf gate compression
+  cases run 2.5-5% faster at the median. Data with many short matches gains
+  most: on an Emerald Rapids CPU, Arrow Decimal128 and Utf8 columns took 4%
+  and 17% fewer cycles to compress (#131).
+
 ## [0.12.18] - 2026-12-08
 
 ### Fixed

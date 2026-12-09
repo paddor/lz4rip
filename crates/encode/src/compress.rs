@@ -813,8 +813,8 @@ pub(crate) fn compress_core<
         }
     };
 
-    // Positions the rematch test after a match already probed: the search
-    // counts them as misses, so its steps are those of probing them there.
+    // 1 after the rematch test missed at `cur - 1`: the search counts that
+    // probe as its own, so it steps as if it had made it.
     let mut probed = 0;
 
     loop {
