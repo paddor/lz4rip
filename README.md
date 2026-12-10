@@ -123,16 +123,16 @@ let block = comp.compress(input);
 
 | | output | compress, i7 | decompress, i7 | compress, M5 |
 |---|---:|---:|---:|---:|
-| lz4rip `Fast` | 51.5% | 584 MB/s | 3136 MB/s | 1207 MB/s |
-| lz4rip `Standard` | 48.0% | 516 MB/s | 3061 MB/s | 1097 MB/s |
-| lz4rip `Ratio` | 44.2% | 369 MB/s | 2804 MB/s | 972 MB/s |
+| lz4rip `Fast` | 51.5% | 611 MB/s | 3226 MB/s | 1207 MB/s |
+| lz4rip `Standard` | 48.0% | 543 MB/s | 3152 MB/s | 1097 MB/s |
+| lz4rip `Ratio` | 44.2% | 375 MB/s | 2892 MB/s | 972 MB/s |
 | lz4_flex 0.14.2 | 47.7% | 440 MB/s | 2385 MB/s | 936 MB/s |
 | C lz4 1.10.0 | 47.6% | 507 MB/s | 3332 MB/s | 1022 MB/s |
 | C lz4 1.10.0 HC 2 | 42.1% | 238 MB/s | 2932 MB/s | 485 MB/s |
 
 - Below 64 KiB `Standard` hashes 5 bytes where lz4_flex hashes 4: about
   lz4_flex's size in fewer matches. On 256 B-32 KiB slices it compresses
-  1.3-1.6x and decodes 1.3-1.6x as fast.
+  1.3-1.6x and decodes 1.2-1.6x as fast.
 - With a 2 KiB dictionary, `Standard` compresses 64-128 B slices to 82-84%
   (C lz4: 81-83%), 1.2-1.4x as fast as C lz4.
 - `Ratio` is a one-pass search like C lz4's HC level 2
