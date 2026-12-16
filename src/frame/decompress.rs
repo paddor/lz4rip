@@ -3,7 +3,8 @@ use twox_hash::XxHash32;
 
 use super::Error;
 use super::header::{
-    BlockInfo, BlockMode, FrameInfo, MAGIC_NUMBER_SIZE, MAX_FRAME_INFO_SIZE, MIN_FRAME_INFO_SIZE,
+    BLOCK_INFO_SIZE, BlockInfo, BlockMode, FrameInfo, MAGIC_NUMBER_SIZE, MAX_FRAME_INFO_SIZE,
+    MIN_FRAME_INFO_SIZE,
 };
 use lz4rip_core::{DecompressError, SliceSink, WINDOW_SIZE};
 use lz4rip_decode::{decoded_len, decompress_into_sink_with_dict};
@@ -24,6 +25,62 @@ const RESERVE_EXPANSION: usize = 16;
 /// and nci to be slower. A limit past half the block size takes the whole
 /// block (see [`fill_up`]).
 const FIRST_LIMIT_EXPANSION: usize = 8;
+
+/// Reads `buf` in full: the bytes from `start` on of the header or block
+/// being read. `*read` counts that item's bytes that arrived before a read
+/// returned `WouldBlock`, so this call resumes after them. Only a
+/// `WouldBlock` stores it: it stays 0 while reads succeed.
+#[inline]
+fn fill<R: io::Read>(r: &mut R, buf: &mut [u8], start: usize, read: &mut usize) -> io::Result<()> {
+    let done = read.saturating_sub(start);
+    if done >= buf.len() {
+        return Ok(());
+    }
+    // Most reads take the rest of `buf` at once.
+    match r.read(&mut buf[done..]) {
+        Ok(n) if n == buf.len() - done => Ok(()),
+        first => fill_rest(r, buf, start, read, done, first),
+    }
+}
+
+/// The rest of [`fill`], after a `first` read that did not fill
+/// `buf[done..]`.
+#[cold]
+#[inline(never)]
+fn fill_rest<R: io::Read>(
+    r: &mut R,
+    buf: &mut [u8],
+    start: usize,
+    read: &mut usize,
+    mut done: usize,
+    first: io::Result<usize>,
+) -> io::Result<()> {
+    let mut result = first;
+    loop {
+        match result {
+            Ok(0) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "failed to fill whole buffer",
+                ));
+            }
+            Ok(n) => {
+                done += n;
+                if done >= buf.len() {
+                    return Ok(());
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => {
+                if e.kind() == io::ErrorKind::WouldBlock {
+                    *read = start + done;
+                }
+                return Err(e);
+            }
+        }
+        result = r.read(&mut buf[done..]);
+    }
+}
 
 /// Returns a sink over `vec[..end]` that writes from `pos`. `vec` never
 /// shrinks, so later blocks and frames reuse bytes that were already zeroed.
@@ -211,10 +268,18 @@ pub struct FrameDecoderOptions<'a> {
 /// Concatenated frames read as one stream. To end the stream at each frame
 /// end instead, use [`stop_at_frame_end`](Self::stop_at_frame_end).
 ///
-/// After a read error, the decoder abandons the current frame state. The next
-/// read expects a frame header at the reader's current position. Replacing the
-/// reader through [`get_mut`](Self::get_mut) allows decoding a new frame, while
-/// [`FrameDecoderOptions::max_output`] still counts all earlier output.
+/// The reader may return [`WouldBlock`](io::ErrorKind::WouldBlock) at any
+/// point, as a non-blocking source does when no data has arrived yet. The
+/// decoder then keeps its place, and the next read resumes the header or
+/// block it was reading, so it can decode from a non-blocking reader, such as
+/// an adapter over an async stream. Such a reader must report missing data
+/// with `WouldBlock`: `Ok(0)` ends the input.
+///
+/// After any other read error, the decoder abandons the current frame state.
+/// The next read expects a frame header at the reader's current position.
+/// Replacing the reader through [`get_mut`](Self::get_mut) allows decoding a
+/// new frame, while [`FrameDecoderOptions::max_output`] still counts all
+/// earlier output.
 ///
 /// # Example 1
 /// Reading decompressed data from a file.
@@ -254,6 +319,12 @@ pub struct FrameDecoder<R: io::Read> {
     max_output: usize,
     bytes_output: usize,
     stop_at_frame_end: bool,
+    /// The bytes of the frame header (with no frame info) or block (with
+    /// it) that arrived before a read returned `WouldBlock`; otherwise 0.
+    /// Headers and checksums go to `stage`, block data to `src` or `dst`.
+    partial: usize,
+    /// A frame header, or a block header and then its checksum.
+    stage: [u8; MAX_FRAME_INFO_SIZE],
 }
 
 impl<R: io::Read> FrameDecoder<R> {
@@ -275,6 +346,8 @@ impl<R: io::Read> FrameDecoder<R> {
             max_output: usize::MAX,
             bytes_output: 0,
             stop_at_frame_end: false,
+            partial: 0,
+            stage: [0; MAX_FRAME_INFO_SIZE],
         }
     }
 
@@ -354,23 +427,31 @@ impl<R: io::Read> FrameDecoder<R> {
     }
 
     fn read_frame_info(&mut self) -> Result<usize, io::Error> {
-        let mut buffer = [0u8; MAX_FRAME_INFO_SIZE];
-
-        match self.r.read(&mut buffer[..MAGIC_NUMBER_SIZE])? {
-            0 => return Ok(0),
-            MAGIC_NUMBER_SIZE => (),
-            read => self.r.read_exact(&mut buffer[read..MAGIC_NUMBER_SIZE])?,
+        // The bytes the first read took. The stream ends cleanly only before
+        // a header's first byte.
+        let mut first = 0;
+        if self.partial == 0 {
+            match self.r.read(&mut self.stage[..MAGIC_NUMBER_SIZE])? {
+                0 => return Ok(0),
+                read => first = read,
+            }
         }
+        fill(
+            &mut self.r,
+            &mut self.stage[first..MIN_FRAME_INFO_SIZE],
+            first,
+            &mut self.partial,
+        )?;
+        let required = FrameInfo::read_size(&self.stage[..MIN_FRAME_INFO_SIZE])?;
+        fill(
+            &mut self.r,
+            &mut self.stage[MIN_FRAME_INFO_SIZE..required],
+            MIN_FRAME_INFO_SIZE,
+            &mut self.partial,
+        )?;
+        self.partial = 0;
 
-        self.r
-            .read_exact(&mut buffer[MAGIC_NUMBER_SIZE..MIN_FRAME_INFO_SIZE])?;
-        let required = FrameInfo::read_size(&buffer[..MIN_FRAME_INFO_SIZE])?;
-        if required != MIN_FRAME_INFO_SIZE {
-            self.r
-                .read_exact(&mut buffer[MIN_FRAME_INFO_SIZE..required])?;
-        }
-
-        let frame_info = FrameInfo::read(&buffer[..required])?;
+        let frame_info = FrameInfo::read(&self.stage[..required])?;
         match (frame_info.dict_id, self.expected_dict_id) {
             (None, None) => {}
             (Some(_), None) => return Err(Error::DictionaryNotSupported.into()),
@@ -410,11 +491,28 @@ impl<R: io::Read> FrameDecoder<R> {
         Ok(actual)
     }
 
+    /// Reads the checksum after the block's first `start` bytes, its header
+    /// and data (see [`fill`]).
     #[inline]
-    fn read_checksum(r: &mut R) -> Result<u32, io::Error> {
-        let mut checksum_buffer = [0u8; size_of::<u32>()];
-        r.read_exact(&mut checksum_buffer[..])?;
-        let checksum = u32::from_le_bytes(checksum_buffer);
+    fn read_checksum(&mut self, start: usize) -> Result<u32, io::Error> {
+        let checksum = &mut self.stage[BLOCK_INFO_SIZE..BLOCK_INFO_SIZE + size_of::<u32>()];
+        fill(&mut self.r, checksum, start, &mut self.partial)?;
+        Ok(u32::from_le_bytes(*checksum.first_chunk().unwrap()))
+    }
+
+    /// Reads the block checksum after `len` data bytes if the frame has
+    /// them, and ends the block's reads.
+    fn read_block_checksum(
+        &mut self,
+        frame_info: &FrameInfo,
+        len: usize,
+    ) -> io::Result<Option<u32>> {
+        let checksum = if frame_info.block_checksums {
+            Some(self.read_checksum(BLOCK_INFO_SIZE + len)?)
+        } else {
+            None
+        };
+        self.partial = 0;
         Ok(checksum)
     }
 
@@ -429,11 +527,16 @@ impl<R: io::Read> FrameDecoder<R> {
         Ok(())
     }
 
-    /// Reads the next block header.
+    /// Reads the next block header (see [`fill`]).
+    #[inline]
     fn read_block_info(&mut self) -> io::Result<BlockInfo> {
-        let mut buffer = [0u8; 4];
-        self.r.read_exact(&mut buffer)?;
-        Ok(BlockInfo::read(&buffer)?)
+        fill(
+            &mut self.r,
+            &mut self.stage[..BLOCK_INFO_SIZE],
+            0,
+            &mut self.partial,
+        )?;
+        Ok(BlockInfo::read(&self.stage[..BLOCK_INFO_SIZE])?)
     }
 
     /// Reads a compressed block of `len` bytes into `src[..len]` and checks
@@ -443,12 +546,12 @@ impl<R: io::Read> FrameDecoder<R> {
             return Err(Error::BlockTooBig.into());
         }
         let content_len = self.content_len;
-        self.r
-            .read_exact(vec_resize_and_get_mut(&mut self.src, 0, len, |end| {
-                src_capacity(frame_info, content_len, end)
-            }))?;
-        if frame_info.block_checksums {
-            let expected_checksum = Self::read_checksum(&mut self.r)?;
+        // A resumed block finds `src` grown already, with its bytes so far.
+        let src = vec_resize_and_get_mut(&mut self.src, 0, len, |end| {
+            src_capacity(frame_info, content_len, end)
+        });
+        fill(&mut self.r, src, BLOCK_INFO_SIZE, &mut self.partial)?;
+        if let Some(expected_checksum) = self.read_block_checksum(frame_info, len)? {
             Self::check_block_checksum(&self.src[..len], expected_checksum)?;
         }
         Ok(())
@@ -505,12 +608,13 @@ impl<R: io::Read> FrameDecoder<R> {
             .into());
         }
         if frame_info.content_checksum {
-            let expected_checksum = Self::read_checksum(&mut self.r)?;
+            let expected_checksum = self.read_checksum(BLOCK_INFO_SIZE)?;
             let calc_checksum = self.content_hasher.finish() as u32;
             if calc_checksum != expected_checksum {
                 return Err(Error::ContentChecksumError.into());
             }
         }
+        self.partial = 0;
         self.current_frame_info = None;
         Ok(())
     }
@@ -522,6 +626,8 @@ impl<R: io::Read> FrameDecoder<R> {
             .as_ref()
             .ok_or_else(|| io::Error::other("no frame header has been read"))?;
 
+        // A block that a `WouldBlock` interrupted gets placed again, where it
+        // is already.
         let max_block_size = frame_info.block_size.get_size();
         if frame_info.block_mode == BlockMode::Linked {
             let dst_size = max_block_size * 2 + WINDOW_SIZE;
@@ -554,14 +660,16 @@ impl<R: io::Read> FrameDecoder<R> {
                 }
                 let bytes_output = self.check_output_len(len)?;
                 let content_len = self.content_len;
-                self.r.read_exact(vec_resize_and_get_mut(
+                // A resumed block finds `dst` grown already, with its bytes
+                // so far.
+                let data = vec_resize_and_get_mut(
                     &mut self.dst,
                     self.dst_start,
                     self.dst_start + len,
                     |end| dst_capacity(&frame_info, content_len, end),
-                ))?;
-                if frame_info.block_checksums {
-                    let expected_checksum = Self::read_checksum(&mut self.r)?;
+                );
+                fill(&mut self.r, data, BLOCK_INFO_SIZE, &mut self.partial)?;
+                if let Some(expected_checksum) = self.read_block_checksum(&frame_info, len)? {
                     Self::check_block_checksum(
                         &self.dst[self.dst_start..self.dst_start + len],
                         expected_checksum,
@@ -649,51 +757,27 @@ impl<R: io::Read> FrameDecoder<R> {
     /// `read_to_end` would copy it. A linked block refers to the frame's
     /// earlier blocks, so it needs `frame_start`: where the frame starts in
     /// `buf`, when all of it was decoded there. A block that fails leaves
-    /// `buf` as it was.
+    /// `buf` as it was. One that a `WouldBlock` interrupted resumes in `dst`
+    /// (see [`keep_place`](Self::keep_place)).
     fn read_block_into(
         &mut self,
         buf: &mut Vec<u8>,
         frame_start: Option<usize>,
     ) -> io::Result<usize> {
         debug_assert_eq!(self.dst_start, self.dst_end);
+        debug_assert_eq!(self.partial, 0);
         let frame_info = *self
             .current_frame_info
             .as_ref()
             .ok_or_else(|| io::Error::other("no frame header has been read"))?;
         let pos = buf.len();
-        let allowed = self.max_output.saturating_sub(self.bytes_output);
-        let result = match self.read_block_info()? {
-            BlockInfo::Uncompressed(len) => {
-                let len = len as usize;
-                if len > frame_info.block_size.get_size() {
-                    return Err(Error::BlockTooBig.into());
-                }
-                let bytes_output = self.check_output_len(len)?;
-                reserve_block(buf, len, &frame_info, self.content_len, allowed);
-                buf.resize(pos + len, 0);
-                self.r.read_exact(&mut buf[pos..]).and_then(|()| {
-                    if frame_info.block_checksums {
-                        let expected_checksum = Self::read_checksum(&mut self.r)?;
-                        Self::check_block_checksum(&buf[pos..], expected_checksum)?;
-                    }
-                    Ok(bytes_output)
-                })
-            }
-            BlockInfo::Compressed(len) => {
-                let len = len as usize;
-                self.read_compressed(&frame_info, len)?;
-                self.decompress_block_into(&frame_info, len, buf, frame_start)
-                    .map_err(|e| Error::DecompressionError(e).into())
-                    .and_then(|()| self.check_output_len(buf.len() - pos))
-            }
-            BlockInfo::EndMark => {
-                self.end_frame(&frame_info)?;
-                return Ok(0);
-            }
-        };
-        match result {
-            Ok(bytes_output) => self.bytes_output = bytes_output,
+        match self.decode_block_into(&frame_info, buf, frame_start) {
+            Ok(Some(bytes_output)) => self.bytes_output = bytes_output,
+            Ok(None) => return Ok(0),
             Err(e) => {
+                if e.kind() == io::ErrorKind::WouldBlock {
+                    self.keep_place(&frame_info, buf, pos, frame_start);
+                }
                 buf.truncate(pos);
                 return Err(e);
             }
@@ -704,6 +788,90 @@ impl<R: io::Read> FrameDecoder<R> {
             self.content_hasher.write(block);
         }
         Ok(block.len())
+    }
+
+    /// Reads the frame's next block and decodes it to the end of `buf` for
+    /// [`read_block_into`](Self::read_block_into). Returns the output total
+    /// after it, or `None` after the frame's end mark. Leaves `buf` to be
+    /// truncated on errors.
+    fn decode_block_into(
+        &mut self,
+        frame_info: &FrameInfo,
+        buf: &mut Vec<u8>,
+        frame_start: Option<usize>,
+    ) -> io::Result<Option<usize>> {
+        let pos = buf.len();
+        match self.read_block_info()? {
+            BlockInfo::Uncompressed(len) => {
+                let len = len as usize;
+                if len > frame_info.block_size.get_size() {
+                    return Err(Error::BlockTooBig.into());
+                }
+                let bytes_output = self.check_output_len(len)?;
+                let allowed = self.max_output.saturating_sub(self.bytes_output);
+                reserve_block(buf, len, frame_info, self.content_len, allowed);
+                buf.resize(pos + len, 0);
+                fill(
+                    &mut self.r,
+                    &mut buf[pos..],
+                    BLOCK_INFO_SIZE,
+                    &mut self.partial,
+                )?;
+                if let Some(expected_checksum) = self.read_block_checksum(frame_info, len)? {
+                    Self::check_block_checksum(&buf[pos..], expected_checksum)?;
+                }
+                Ok(Some(bytes_output))
+            }
+            BlockInfo::Compressed(len) => {
+                let len = len as usize;
+                self.read_compressed(frame_info, len)?;
+                self.decompress_block_into(frame_info, len, buf, frame_start)
+                    .map_err(Error::DecompressionError)?;
+                Ok(Some(self.check_output_len(buf.len() - pos)?))
+            }
+            BlockInfo::EndMark => {
+                self.end_frame(frame_info)?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// Moves to `dst` what [`read_block`](Self::read_block) needs to resume
+    /// the block that a `WouldBlock` interrupted in
+    /// [`read_block_into`](Self::read_block_into), as `read_to_end` calls it
+    /// next: the last 64 KiB of a linked frame's output in `buf[..pos]`,
+    /// which the frame's later blocks may refer to, and an uncompressed
+    /// block's data so far, in `buf[pos..]`.
+    fn keep_place(
+        &mut self,
+        frame_info: &FrameInfo,
+        buf: &[u8],
+        pos: usize,
+        frame_start: Option<usize>,
+    ) {
+        let content_len = self.content_len;
+        let capacity = |end| dst_capacity(frame_info, content_len, end);
+        self.ext_dict_len = 0;
+        self.dst_start = 0;
+        if frame_info.block_mode == BlockMode::Linked
+            && let Some(start) = frame_start
+        {
+            let history = &buf[start.max(pos.saturating_sub(WINDOW_SIZE))..pos];
+            vec_resize_and_get_mut(&mut self.dst, 0, history.len(), capacity)
+                .copy_from_slice(history);
+            self.dst_start = history.len();
+        }
+        self.dst_end = self.dst_start;
+        if self.partial > BLOCK_INFO_SIZE
+            && let Ok(BlockInfo::Uncompressed(len)) =
+                BlockInfo::read(&self.stage[..BLOCK_INFO_SIZE])
+        {
+            let len = len as usize;
+            let read = (self.partial - BLOCK_INFO_SIZE).min(len);
+            let start = self.dst_start;
+            vec_resize_and_get_mut(&mut self.dst, start, start + len, capacity)[..read]
+                .copy_from_slice(&buf[pos..pos + read]);
+        }
     }
 
     /// Decodes the compressed block in `src[..len]` to the end of `buf` (see
@@ -770,19 +938,29 @@ impl<R: io::Read> FrameDecoder<R> {
         }
     }
 
+    /// Passes on a read error. After a `WouldBlock`, the next read resumes
+    /// the header or block being read. After other errors, the frame's
+    /// history, length, and checksum state are unusable.
+    fn failed(&mut self, e: io::Error) -> io::Error {
+        if e.kind() != io::ErrorKind::WouldBlock {
+            self.current_frame_info = None;
+            self.partial = 0;
+        }
+        e
+    }
+
     fn read_more(&mut self) -> io::Result<usize> {
         loop {
-            if self.current_frame_info.is_none() && self.read_frame_info()? == 0 {
-                return Ok(0);
+            if self.current_frame_info.is_none() {
+                match self.read_frame_info() {
+                    Ok(0) => return Ok(0),
+                    Ok(_) => {}
+                    Err(e) => return Err(self.failed(e)),
+                }
             }
             let read = match self.read_block() {
                 Ok(read) => read,
-                Err(e) => {
-                    // The frame's history, length, and checksum state are
-                    // unusable after a failed block.
-                    self.current_frame_info = None;
-                    return Err(e);
-                }
+                Err(e) => return Err(self.failed(e)),
             };
             if read != 0 {
                 return Ok(read);
@@ -836,7 +1014,9 @@ impl<R: io::Read> io::Read for FrameDecoder<R> {
                 self.dst_start = self.dst_end;
             }
             // Blocks go straight to `buf`, except the linked blocks of a
-            // frame that a `read` started: their history is in `dst`.
+            // frame that a `read` or an earlier call started, whose history
+            // is in `dst`, and a block that a `WouldBlock` interrupted, which
+            // resumes there.
             let result = match self.current_frame_info {
                 None => match self.read_frame_info() {
                     Ok(0) => break,
@@ -846,7 +1026,10 @@ impl<R: io::Read> io::Read for FrameDecoder<R> {
                     }
                     Err(e) => Err(e),
                 },
-                Some(info) if info.block_mode == BlockMode::Linked && frame_start.is_none() => {
+                Some(info)
+                    if self.partial != 0
+                        || (info.block_mode == BlockMode::Linked && frame_start.is_none()) =>
+                {
                     self.read_block()
                 }
                 Some(_) => self.read_block_into(buf, frame_start),
@@ -857,8 +1040,7 @@ impl<R: io::Read> io::Read for FrameDecoder<R> {
                 Ok(0) if self.stop_at_frame_end && self.current_frame_info.is_none() => break,
                 Ok(_) => {}
                 Err(e) => {
-                    // As in `read_more`: the frame's state is unusable.
-                    self.current_frame_info = None;
+                    let e = self.failed(e);
                     if e.kind() != io::ErrorKind::Interrupted {
                         return Err(e);
                     }
@@ -899,6 +1081,7 @@ impl<R: fmt::Debug + io::Read> fmt::Debug for FrameDecoder<R> {
             .field("max_output", &self.max_output)
             .field("bytes_output", &self.bytes_output)
             .field("stop_at_frame_end", &self.stop_at_frame_end)
+            .field("partial", &self.partial)
             .finish()
     }
 }
