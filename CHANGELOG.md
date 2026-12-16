@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.22] - 2026-12-17
+
 ### Fixed
 
 - `FrameDecoder` decodes streams of more than 4 GiB on 32-bit targets such
