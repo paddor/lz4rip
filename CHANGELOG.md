@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `FrameDecoder` decodes streams of more than 4 GiB on 32-bit targets such
+  as wasm32. It counted its output in a `usize`, so with no limit it failed
+  with `DecompressedSizeLimit` at 4 GiB. `max_output: Some(usize::MAX)`
+  means no limit too.
+
 ## [0.12.21] - 2026-12-16
 
 ### Fixed
