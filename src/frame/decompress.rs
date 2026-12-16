@@ -255,7 +255,9 @@ fn reserve_block(
 pub struct FrameDecoderOptions<'a> {
     /// External dictionary bytes and Dict_ID.
     pub dictionary: Option<(&'a [u8], u32)>,
-    /// Total decompressed output size limit across all frames.
+    /// Total decompressed output size limit across all frames. `None` or
+    /// `usize::MAX` means no limit, so on 32-bit targets a stream may
+    /// decode past 4 GiB.
     pub max_output: Option<usize>,
 }
 
@@ -316,8 +318,9 @@ pub struct FrameDecoder<R: io::Read> {
     dst_end: usize,
     dict: Vec<u8>,
     expected_dict_id: Option<u32>,
-    max_output: usize,
-    bytes_output: usize,
+    /// `u64::MAX` means no limit.
+    max_output: u64,
+    bytes_output: u64,
     stop_at_frame_end: bool,
     /// The bytes of the frame header (with no frame info) or block (with
     /// it) that arrived before a read returned `WouldBlock`; otherwise 0.
@@ -343,7 +346,7 @@ impl<R: io::Read> FrameDecoder<R> {
             content_len: 0,
             dict: Vec::new(),
             expected_dict_id: None,
-            max_output: usize::MAX,
+            max_output: u64::MAX,
             bytes_output: 0,
             stop_at_frame_end: false,
             partial: 0,
@@ -369,8 +372,10 @@ impl<R: io::Read> FrameDecoder<R> {
             dec.dict = dict.to_vec();
             dec.expected_dict_id = Some(dict_id);
         }
-        if let Some(max_output) = options.max_output {
-            dec.max_output = max_output;
+        if let Some(max_output) = options.max_output
+            && max_output != usize::MAX
+        {
+            dec.max_output = max_output as u64;
         }
         dec
     }
@@ -473,22 +478,22 @@ impl<R: io::Read> FrameDecoder<R> {
 
     /// Returns the total output after `len` more bytes, or an error if it
     /// exceeds `max_output`.
-    fn check_output_len(&self, len: usize) -> io::Result<usize> {
-        let Some(actual) = self.bytes_output.checked_add(len) else {
-            return Err(Error::DecompressedSizeLimit {
-                limit: self.max_output,
-                actual: usize::MAX,
-            }
-            .into());
-        };
+    fn check_output_len(&self, len: usize) -> io::Result<u64> {
+        let actual = self.bytes_output.saturating_add(len as u64);
         if actual > self.max_output {
+            // A limit that is not `u64::MAX` came from a `usize`.
             return Err(Error::DecompressedSizeLimit {
-                limit: self.max_output,
-                actual,
+                limit: self.max_output as usize,
+                actual: usize::try_from(actual).unwrap_or(usize::MAX),
             }
             .into());
         }
         Ok(actual)
+    }
+
+    /// The output still allowed, at most `usize::MAX`.
+    fn allowed_output(&self) -> usize {
+        usize::try_from(self.max_output.saturating_sub(self.bytes_output)).unwrap_or(usize::MAX)
     }
 
     /// Reads the checksum after the block's first `start` bytes, its header
@@ -799,7 +804,7 @@ impl<R: io::Read> FrameDecoder<R> {
         frame_info: &FrameInfo,
         buf: &mut Vec<u8>,
         frame_start: Option<usize>,
-    ) -> io::Result<Option<usize>> {
+    ) -> io::Result<Option<u64>> {
         let pos = buf.len();
         match self.read_block_info()? {
             BlockInfo::Uncompressed(len) => {
@@ -808,7 +813,7 @@ impl<R: io::Read> FrameDecoder<R> {
                     return Err(Error::BlockTooBig.into());
                 }
                 let bytes_output = self.check_output_len(len)?;
-                let allowed = self.max_output.saturating_sub(self.bytes_output);
+                let allowed = self.allowed_output();
                 reserve_block(buf, len, frame_info, self.content_len, allowed);
                 buf.resize(pos + len, 0);
                 fill(
@@ -906,7 +911,7 @@ impl<R: io::Read> FrameDecoder<R> {
         };
         let mut limit = self.first_limit(frame_info, len, 0);
         let mut retried = false;
-        let allowed = self.max_output.saturating_sub(self.bytes_output);
+        let allowed = self.allowed_output();
         loop {
             reserve_block(buf, limit, frame_info, self.content_len, allowed);
             buf.resize(pos + limit, 0);
@@ -1008,7 +1013,7 @@ impl<R: io::Read> io::Read for FrameDecoder<R> {
                     self.dst_end - self.dst_start,
                     self.current_frame_info.and_then(|info| info.content_size),
                     self.content_len,
-                    self.max_output.saturating_sub(self.bytes_output),
+                    self.allowed_output(),
                 );
                 buf.extend_from_slice(&self.dst[self.dst_start..self.dst_end]);
                 self.dst_start = self.dst_end;

@@ -200,3 +200,114 @@ fn compressed_output_is_target_independent() {
         assert_eq!(got, want, "{name}");
     }
 }
+
+/// A frame of stored 4 MiB blocks, made as it is read. Block `i` repeats
+/// `i % 251`.
+#[cfg(feature = "frame")]
+struct StoredBlocks {
+    /// Bytes to send before the fill: the header, a block size or the end
+    /// mark.
+    prefix: Vec<u8>,
+    at: usize,
+    /// Bytes of `byte` left in the current block.
+    fill: usize,
+    byte: u8,
+    next: u32,
+    blocks: u32,
+}
+
+#[cfg(feature = "frame")]
+const STORED_BLOCK: usize = 4 << 20;
+
+#[cfg(feature = "frame")]
+impl StoredBlocks {
+    fn new(blocks: u32) -> Self {
+        let mut frame_info = lz4rip::frame::FrameInfo::new();
+        frame_info.block_size = lz4rip::frame::BlockSize::Max4MB;
+        let mut empty = Vec::new();
+        lz4rip::frame::FrameEncoder::with_frame_info(frame_info, &mut empty)
+            .finish()
+            .unwrap();
+        // The header of an empty frame, without its end mark.
+        empty.truncate(empty.len() - 4);
+        Self {
+            prefix: empty,
+            at: 0,
+            fill: 0,
+            byte: 0,
+            next: 0,
+            blocks,
+        }
+    }
+}
+
+#[cfg(feature = "frame")]
+impl Read for StoredBlocks {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            if self.at < self.prefix.len() {
+                let n = buf.len().min(self.prefix.len() - self.at);
+                buf[..n].copy_from_slice(&self.prefix[self.at..self.at + n]);
+                self.at += n;
+                return Ok(n);
+            }
+            if self.fill > 0 {
+                let n = buf.len().min(self.fill);
+                buf[..n].fill(self.byte);
+                self.fill -= n;
+                return Ok(n);
+            }
+            if self.next > self.blocks {
+                return Ok(0);
+            }
+            self.prefix.clear();
+            self.at = 0;
+            if self.next == self.blocks {
+                self.prefix.extend(0u32.to_le_bytes());
+            } else {
+                // The high bit marks a stored block.
+                self.prefix
+                    .extend((STORED_BLOCK as u32 | 1 << 31).to_le_bytes());
+                self.fill = STORED_BLOCK;
+                self.byte = (self.next % 251) as u8;
+            }
+            self.next += 1;
+        }
+    }
+}
+
+/// With no limit, `FrameDecoder` decodes streams of more than 4 GiB also
+/// on 32-bit targets, where a `usize` output count failed them.
+#[cfg(feature = "frame")]
+#[test]
+fn frame_decoder_streams_past_4_gib() {
+    const BLOCKS: u32 = 1025;
+    let size = u64::from(BLOCKS) * STORED_BLOCK as u64;
+    assert!(size > u64::from(u32::MAX));
+    let options = lz4rip::frame::FrameDecoderOptions {
+        max_output: Some(usize::MAX),
+        ..Default::default()
+    };
+    for mut decoder in [
+        lz4rip::frame::FrameDecoder::new(StoredBlocks::new(BLOCKS)),
+        lz4rip::frame::FrameDecoder::with_options(StoredBlocks::new(BLOCKS), options),
+    ] {
+        let mut buf = vec![0; 1 << 20];
+        let mut total = 0u64;
+        loop {
+            let n = decoder.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            // One byte per block catches a block lost or repeated.
+            let block = STORED_BLOCK as u64;
+            let first = total.div_ceil(block) * block;
+            for at in (first..total + n as u64).step_by(STORED_BLOCK) {
+                let i = at / block;
+                assert_eq!(buf[(at - total) as usize], (i % 251) as u8, "block {i}");
+            }
+            total += n as u64;
+        }
+        assert_eq!(total, size);
+    }
+}
