@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.21] - 2026-12-16
+
 ### Fixed
 
 - `FrameDecoder` resumes after its reader returns `WouldBlock`. Before, it
@@ -9,7 +11,8 @@
   failed. Now it keeps its place, so it can decode from a non-blocking
   reader, such as an adapter over an async stream (#139). Other read
   errors still abandon the frame. On the i7-8700B the perf gate decodes
-  1 KiB frames 2.5% slower; frames from 64 KiB up are unchanged.
+  1 KiB frames 2.5-4.4% slower, depending on the build; frames from 64 KiB
+  up are unchanged.
 
 ## [0.12.20] - 2026-12-09
 
