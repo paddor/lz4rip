@@ -4,33 +4,41 @@
 12-file Silesia + Dict 2K: Pipeline @1 GB/s (lower is better)
 </text>
 <text x="260" y="40" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
-Intel Core i7-8700B @ 3.20GHz, performance governor, turbo off
+AWS c7a.2xlarge, AMD EPYC 9R14
 </text>
 <text x="22" y="151" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="9.67741935483871" opacity="1" fill="#E6EDF3" font-weight="bold" transform="rotate(270, 22, 151)">
 seconds / GB
 </text>
-<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,186 490,186 "/>
-<text x="62" y="186" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,204 490,204 "/>
+<text x="62" y="204" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+0.5
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,169 490,169 "/>
+<text x="62" y="169" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
 1.0
 </text>
-<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,132 490,132 "/>
-<text x="62" y="132" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,133 490,133 "/>
+<text x="62" y="133" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+1.5
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,98 490,98 "/>
+<text x="62" y="98" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
 2.0
 </text>
-<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,78 490,78 "/>
-<text x="62" y="78" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
-3.0
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,62 490,62 "/>
+<text x="62" y="62" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+2.5
 </text>
 <polyline fill="none" opacity="1" stroke="#30363D" stroke-width="2" points="70,240 490,240 "/>
-<rect x="158" y="127" width="101" height="113" opacity="1" fill="#60A5FA" stroke="none"/>
-<rect x="158" y="101" width="101" height="26" opacity="1" fill="#4680C4" stroke="none"/>
+<rect x="158" y="135" width="101" height="105" opacity="1" fill="#60A5FA" stroke="none"/>
+<rect x="158" y="101" width="101" height="34" opacity="1" fill="#4680C4" stroke="none"/>
 <rect x="158" y="85" width="101" height="16" opacity="1" fill="#60A5FA" stroke="none"/>
 <text x="209" y="258" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3" font-weight="bold">
 lz4 v1.10.0 (C, dict, <tspan fill="#F85149">unsafe</tspan>)
 </text>
-<rect x="301" y="133" width="101" height="107" opacity="1" fill="#F87171" stroke="none"/>
-<rect x="301" y="107" width="101" height="26" opacity="1" fill="#C45050" stroke="none"/>
-<rect x="301" y="90" width="101" height="17" opacity="1" fill="#F87171" stroke="none"/>
+<rect x="301" y="137" width="101" height="103" opacity="1" fill="#F87171" stroke="none"/>
+<rect x="301" y="102" width="101" height="35" opacity="1" fill="#C45050" stroke="none"/>
+<rect x="301" y="86" width="101" height="16" opacity="1" fill="#F87171" stroke="none"/>
 <text x="351" y="258" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#E6EDF3" font-weight="bold">
 lz4rip Fast (dict)
 </text>

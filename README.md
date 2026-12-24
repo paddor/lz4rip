@@ -5,8 +5,8 @@ Fast LZ4 compression for Rust with no `unsafe`. Originally derived from
 
 ## Why lz4rip
 
-- **Fast compression.** 1.5-1.6x as fast as C lz4, for about 9% larger output.
-- **Small messages.** 2-3x as fast as C lz4 from 256 B to 8 KiB, with or
+- **Fast compression.** 1.6-1.7x as fast as C lz4, for about 9% larger output.
+- **Small messages.** 1.7-3x as fast as C lz4 from 256 B to 8 KiB, with or
   without a dictionary.
 - **lz4_flex's ratio, faster.** The `Standard` profile writes lz4_flex's
   output size, 1.3-1.4x as fast.
@@ -26,8 +26,8 @@ works.
 
 ## Performance
 
-Single core, i7-8700B and Apple M5 (Debian 13 VM), state reused between
-messages. Each codec decodes its own output.
+Single core, AMD EPYC 9R14 (Zen 4, AWS c7a.2xlarge) and Apple M5 (Debian 13
+VM), state reused between messages. Each codec decodes its own output.
 
 ![LZ4 Pipeline Summary](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/summary.svg)
 ![LZ4 Speed vs Ratio](https://raw.githubusercontent.com/paddor/lz4rip/main/doc/charts/x86_64/tradeoff.svg)
@@ -121,7 +121,7 @@ let block = comp.compress(input);
 
 12 Silesia files, whole, one core:
 
-| | output | compress, i7 | decompress, i7 | compress, M5 |
+| | output | compress, i7-8700B | decompress, i7-8700B | compress, M5 |
 |---|---:|---:|---:|---:|
 | lz4rip `Fast` | 51.5% | 611 MB/s | 3226 MB/s | 1207 MB/s |
 | lz4rip `Standard` | 48.0% | 543 MB/s | 3152 MB/s | 1097 MB/s |
@@ -132,9 +132,9 @@ let block = comp.compress(input);
 
 - Below 64 KiB `Standard` hashes 5 bytes where lz4_flex hashes 4: about
   lz4_flex's size in fewer matches. On 256 B-32 KiB slices it compresses
-  1.3-1.6x and decodes 1.2-1.6x as fast.
+  1.3-2x and decodes 1.3-1.7x as fast.
 - With a 2 KiB dictionary, `Standard` compresses 64-128 B slices to 82-84%
-  (C lz4: 81-83%), 1.2-1.4x as fast as C lz4.
+  (C lz4: 81-83%), 1.05-1.3x as fast as C lz4.
 - `Ratio` is a one-pass search like C lz4's HC level 2
   ([MID](https://github.com/paddor/lz4rip/blob/main/DESIGN.md#c-lz4s-hc-levels-and-mid)).
 

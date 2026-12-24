@@ -113,6 +113,14 @@ through `crates/bench-app`, a library crate. Compiled in the bench binary,
 the encoder would be specialized on the bench's own arguments, and its
 results would not match what applications get.
 
+The x86_64 charts are benched on an AWS c7a.2xlarge (AMD EPYC 9R14, Zen 4)
+with nothing else running. Its CPU frequency cannot be fixed. Never mix rows
+from two machines: bench every codec again on a new one.
+
+```sh
+export LZ4RIP_HW_PREFIX="AWS c7a.2xlarge"
+```
+
 The Intel benchmark VM uses these host settings in its chart subtitle.
 
 ```sh
