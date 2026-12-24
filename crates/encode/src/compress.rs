@@ -420,6 +420,25 @@ pub(crate) fn last_literals_bound(lit_len: usize) -> usize {
     lit_len + (lit_len >> 7) + 2
 }
 
+/// Extra length bytes of a literal run or match of `n`, past the token's
+/// four bits.
+#[cfg(feature = "alloc")]
+fn length_bytes(n: usize) -> usize {
+    if n < 0xF { 0 } else { (n - 0xF) / 0xFF + 1 }
+}
+
+/// Bytes a sequence with these lengths takes.
+#[cfg(feature = "alloc")]
+fn sequence_size(lit_len: usize, match_len: usize) -> usize {
+    1 + length_bytes(lit_len) + lit_len + 2 + length_bytes(match_len)
+}
+
+/// Bytes a final literal run of `lit_len` bytes takes.
+#[cfg(feature = "alloc")]
+fn last_literals_size(lit_len: usize) -> usize {
+    1 + length_bytes(lit_len) + lit_len
+}
+
 /// Records `deferred` for [`Out::drive`] and marks the bytes before
 /// `rest_len` written.
 #[cold]
@@ -484,7 +503,11 @@ impl<'a> VecSink<'a> {
         }
     }
 
-    /// Zero-fills up to `step` past `pos`, and at least `need`.
+    /// Zero-fills up to `step` past `pos`, and at least `need`: the exact
+    /// size of the next write, not its bound. A block's exact size never
+    /// exceeds the worst case, so `vec` stays within what it reserved. The
+    /// bounds do near the end of incompressible input, and `vec` then
+    /// doubled its capacity.
     fn grow(&mut self, need: usize) {
         let len = (self.pos + need.max(self.step))
             .min(self.limit)
@@ -530,7 +553,7 @@ impl Out for VecSink<'_> {
                     break;
                 }
                 DeferredKind::Sequence => {
-                    self.grow(sequence_bound(d.lit_len, d.match_len));
+                    self.grow(sequence_size(d.lit_len, d.match_len));
                     let rest = &mut self.vec[self.pos..];
                     let len = rest.len();
                     let left = emit_sequence(
@@ -545,7 +568,7 @@ impl Out for VecSink<'_> {
                     self.pos += len - left;
                 }
                 DeferredKind::Last => {
-                    self.grow(last_literals_bound(self.input.len() - d.literal_start));
+                    self.grow(last_literals_size(self.input.len() - d.literal_start));
                     let rest = &mut self.vec[self.pos..];
                     let len = rest.len();
                     let left = handle_last_literals(rest, self.input, d.literal_start);
@@ -2575,6 +2598,20 @@ mod tests {
             inputs.push(mixed(len, i as u64 + 1));
             inputs.push(vec![7u8; len]);
         }
+        // Incompressible: the output takes nearly the worst case.
+        for len in [4096, 9000, 70_000, 300_000] {
+            let mut state = len as u64;
+            inputs.push(
+                (0..len)
+                    .map(|_| {
+                        state ^= state << 13;
+                        state ^= state >> 7;
+                        state ^= state << 17;
+                        state as u8
+                    })
+                    .collect(),
+            );
+        }
         inputs.push(
             (0..20_000u32)
                 .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
@@ -2601,7 +2638,9 @@ mod tests {
                 let n = fixed(&mut a, input, &mut SliceSink::new(&mut want, 0)).unwrap();
                 want.truncate(n);
                 let prefix: &[u8] = if i % 3 == 0 { b"prefix" } else { b"" };
-                let mut got = prefix.to_vec();
+                let mut got = Vec::with_capacity(prefix.len() + want.capacity());
+                got.extend_from_slice(prefix);
+                let capacity = got.capacity();
                 let m = grow(
                     &mut b,
                     input,
@@ -2610,6 +2649,7 @@ mod tests {
                 .unwrap();
                 assert_eq!(m, n, "len {} step {step}", input.len());
                 assert_eq!(&got[..prefix.len()], prefix);
+                assert_eq!(got.capacity(), capacity, "len {}", input.len());
                 assert!(
                     got[prefix.len()..] == want,
                     "len {} step {step}",
