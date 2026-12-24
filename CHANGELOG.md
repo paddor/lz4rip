@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `compress_append` no longer outgrows the capacity it reserves. With
+  incompressible input of about 4 KB or more, it asked for a few bytes past
+  `get_maximum_output_size`, and the `Vec` doubled: a 100 MiB input took
+  210 MB of capacity instead of 105 MB. The bytes written are the same.
+
 ## [0.12.22] - 2026-12-17
 
 ### Fixed
