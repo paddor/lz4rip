@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.12.23] - 2026-12-24
+
 ### Fixed
 
 - `compress_append` no longer outgrows the capacity it reserves. With
